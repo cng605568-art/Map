@@ -3,6 +3,7 @@
 import { LucideProvider } from "lucide-react";
 import { useEffect } from "react";
 import { BattlePanel } from "@/components/battle/BattlePanel";
+import { FilmScreen } from "@/components/battle/FilmScreen";
 import { AppSkeleton } from "@/components/editor/AppSkeleton";
 import { CinemaControls } from "@/components/editor/CinemaControls";
 import { QuickBar } from "@/components/editor/QuickBar";
@@ -29,6 +30,7 @@ import "@/components/editor/mobile.css";
 export default function WarMapApp() {
   const cinema = useWarStore((s) => s.cinema);
   const inBattle = useBattleStore(selectInBattle);
+  const isFilming = useBattleStore((s) => s.phase === "filming");
   const opened = useAppLifecycle();
   useKeyboardShortcuts();
   useWakeLock();
@@ -49,11 +51,18 @@ export default function WarMapApp() {
         {!cinema && !inBattle && <ToolRail />}
         <main className="stage" aria-label="War map">
           <WarMap />
-          <MarkerLayer />
-          <Atmosphere />
-          <CasualtiesPanel />
-          <DateHud />
-          <HeadlineHud />
+          {/* A video has all of this in its own picture. */}
+          {isFilming ? (
+            <FilmScreen />
+          ) : (
+            <>
+              <MarkerLayer />
+              <Atmosphere />
+              <CasualtiesPanel />
+              <DateHud />
+              <HeadlineHud />
+            </>
+          )}
         </main>
         {!cinema && !inBattle && (
           <>

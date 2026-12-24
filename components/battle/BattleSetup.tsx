@@ -6,8 +6,10 @@ import { Button } from "@/components/ui/Button";
 import { FlagImage } from "@/components/ui/FlagImage";
 import { IconButton } from "@/components/ui/IconButton";
 import { Segmented } from "@/components/ui/Segmented";
+import { Switch } from "@/components/ui/Switch";
 import type { BattleBalance, BattleLength, BattleMode } from "@/lib/battle/types";
 import { cx, formatCount } from "@/lib/utils";
+import { canMakeVideos } from "@/lib/video/format";
 import { MAX_SIDES, type BattleSideSetup, useBattleStore } from "@/store/battleStore";
 import { useMapStore } from "@/store/mapStore";
 import {
@@ -26,6 +28,7 @@ import {
   troopsFor,
 } from "./battleActions";
 import { CountryPicker } from "./CountryPicker";
+import { VideoChoices } from "./BattleVideo";
 
 const MODES: readonly { value: BattleMode; label: string }[] = [
   { value: "duel", label: "Two countries" },
@@ -223,6 +226,27 @@ function Option({ label, children }: { label: string; children: React.ReactNode 
   );
 }
 
+function AutoVideo() {
+  const autoVideo = useBattleStore((s) => s.autoVideo);
+  const isPossible = canMakeVideos();
+  return (
+    <div className="grid gap-2 border-t border-white/10 pt-3">
+      <Switch
+        label="Create video"
+        hint={
+          isPossible
+            ? "Turns the battle into a 16:9 video that you can download."
+            : "This browser cannot write videos. Chrome and Edge can."
+        }
+        checked={autoVideo && isPossible}
+        disabled={!isPossible}
+        onChange={(next) => useBattleStore.setState({ autoVideo: next })}
+      />
+      {autoVideo && isPossible && <VideoChoices />}
+    </div>
+  );
+}
+
 export function BattleSetup() {
   const { mode, sides, balance, length, error } = useBattleStore();
   const hasStats = useBattleStore((s) => s.stats !== null);
@@ -294,6 +318,7 @@ export function BattleSetup() {
             ? "Army sizes are estimated from population and economy. Luck still counts."
             : "Every side starts with the same number of troops."}
         </p>
+        <AutoVideo />
       </div>
       <div className="battle-footer">
         <Button

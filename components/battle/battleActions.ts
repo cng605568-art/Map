@@ -1,6 +1,7 @@
-import { REFERENCE_STAGE } from "@/components/map/tools/stageFraming";
+import { framedArea, REFERENCE_STAGE } from "@/components/map/tools/stageFraming";
 import { homeOf, canFight, type CountryStats, troopsOf, withParts } from "@/lib/battle/roster";
 import { closeBattleWorker, requestBattle } from "@/lib/battle/client";
+import type { BattleOrder } from "@/lib/battle/fight";
 import type { BattleLength, BattleMode, BattleResult } from "@/lib/battle/types";
 import { holdAutosave, releaseAutosave } from "@/lib/autosave";
 import { COUNTRY_STATS_URL, EMPTY_SCENE, countryFlag } from "@/lib/constants";
@@ -9,6 +10,7 @@ import { getGeoClient } from "@/lib/geoClient";
 import { formatSceneDate } from "@/lib/interpolate";
 import { morphStatus, playback } from "@/lib/playbackEngine";
 import { downloadProject } from "@/lib/projectIO";
+import { canMakeVideos, FILM_STAGE, VideoError, videoFileName } from "@/lib/video/format";
 import { hasUnsavedWork } from "@/components/editor/projectActions";
 import {
   type BattleSideSetup,
@@ -53,6 +55,8 @@ let backstage: { project: Backstage; file: ProjectFile; isUnsaved: boolean } | n
 /** Bumped whenever a battle is started, stopped or left, so that late answers are ignored. */
 let session = 0;
 let stopWatching: (() => void) | null = null;
+/** Ends the video that is being made and gives the map back, all at once. */
+let stopFilming: (() => void) | null = null;
 
 export function enterBattle(): void {
   if (backstage) return;
@@ -102,12 +106,14 @@ export function leaveBattle(): void {
   putOnStage(project);
   releaseAutosave();
   // A battle that was cut short is gone; a finished one waits for the next visit.
-  const isFinished = useBattleStore.getState().phase === "result";
+  const { phase } = useBattleStore.getState();
+  const isFinished = phase === "result" || phase === "filming";
   useBattleStore.setState((s) => ({
     phase: "off",
     result: isFinished ? s.result : null,
     error: null,
   }));
+  if (!isFinished) dropVideo();
 }
 
 export function isProjectAtRisk(): boolean {
@@ -135,6 +141,7 @@ export function keepBattle(): void {
   const { keyframes, factions, scene, activeKeyframeId } = useWarStore.getState();
   const open = keyframes.find((keyframe) => keyframe.id === activeKeyframeId);
   useBattleStore.setState({ phase: "off", result: null, error: null });
+  dropVideo();
   releaseAutosave();
   useWarStore.setState({
     projectName: sides.map(nameOf).join(" vs "),
@@ -153,6 +160,7 @@ function endSession(): void {
   session += 1;
   stopWatching?.();
   stopWatching = null;
+  stopFilming?.();
   playback.pause();
   closeBattleWorker();
 }
@@ -513,10 +521,10 @@ function sleep(ms: number): Promise<void> {
 /** What the stage shows of a composed shot, in pixels of the reference stage. */
 function measureFrame(): { width: number; height: number } {
   const container = useMapStore.getState().map?.getContainer();
-  const width = container?.clientWidth || REFERENCE_STAGE.width;
-  const height = container?.clientHeight || REFERENCE_STAGE.height;
-  const scale = Math.min(width / REFERENCE_STAGE.width, height / REFERENCE_STAGE.height);
-  return { width: width / scale, height: height / scale };
+  return framedArea(
+    container?.clientWidth || REFERENCE_STAGE.width,
+    container?.clientHeight || REFERENCE_STAGE.height,
+  );
 }
 
 async function frontsReady(isCurrent: () => boolean): Promise<void> {
@@ -537,12 +545,13 @@ export async function startBattle(): Promise<void> {
   endSession();
   const mine = session;
   const isCurrent = () => mine === session;
+  dropVideo();
   useBattleStore.setState({ phase: "fighting", result: null, error: null });
   // The panel shrinks for the show; shots are composed for the stage that leaves.
   await nextFrame();
   await nextFrame();
   try {
-    const result = await requestBattle({
+    const order: BattleOrder = {
       sides: sides.map((side) => ({
         id: side.id,
         name: nameOf(side),
@@ -555,12 +564,17 @@ export async function startBattle(): Promise<void> {
       seed: Math.floor(Math.random() * 0x7fffffff) + 1,
       startDay: today(),
       frame: measureFrame(),
-    });
+    };
+    const result = await requestBattle(order);
     if (!isCurrent()) return;
     if (result.keyframes.length === 0) {
       throw new Error("The battle came out empty. Try other countries.");
     }
-    useBattleStore.setState({ result });
+    useBattleStore.setState({ result, order });
+    if (battle.autoVideo && canMakeVideos()) {
+      await createVideo();
+      return;
+    }
     stageBattle(result, 0);
     await Promise.all([frontsReady(isCurrent), sleep(OPENING_HOLD_MS)]);
     if (!isCurrent()) return;
@@ -613,6 +627,98 @@ export function watchBattle(): void {
 
 export function changeCountries(): void {
   endSession();
+  dropVideo();
   useBattleStore.setState({ phase: "setup", result: null, error: null });
   showLineup();
+}
+
+/* ------------------------------------------------------------------ */
+/* Video                                                               */
+/* ------------------------------------------------------------------ */
+
+function dropVideo(): void {
+  const { video } = useBattleStore.getState();
+  if (video) URL.revokeObjectURL(video.url);
+  useBattleStore.setState({ video: null, videoError: null });
+}
+
+/** The same war with its shots composed for a wide picture, whatever this screen is like. */
+async function widescreen(result: BattleResult, order: BattleOrder): Promise<BattleResult> {
+  const frame = framedArea(FILM_STAGE.width, FILM_STAGE.height);
+  const isWide = Math.abs(order.frame.width / order.frame.height / (16 / 9) - 1) < 0.01;
+  return isWide ? result : requestBattle({ ...order, frame });
+}
+
+/** Makes a 16:9 video of the battle that was just fought. The page shows it as it grows. */
+export async function createVideo(): Promise<void> {
+  const { result, order, sides, videoOptions } = useBattleStore.getState();
+  const { map } = useMapStore.getState();
+  if (!result || !order || !map) return;
+  endSession();
+  dropVideo();
+  const control = new AbortController();
+  const { signal } = control;
+  let returnStage: (() => void) | null = null;
+  const stop = () => {
+    stopFilming = null;
+    control.abort();
+    returnStage?.();
+  };
+  stopFilming = stop;
+  useBattleStore.setState({
+    phase: "filming",
+    progress: { share: 0, secondsLeft: null },
+  });
+
+  let videoError: string | null = null;
+  try {
+    const [{ choosePlan }, { recordWar }, { borrowStage }] = await Promise.all([
+      import("@/lib/video/encoder"),
+      import("@/lib/video/record"),
+      import("@/lib/video/stage"),
+    ]);
+    const [plan, war] = await Promise.all([choosePlan(videoOptions), widescreen(result, order)]);
+    signal.throwIfAborted();
+    returnStage = borrowStage(map, plan.width);
+    stageBattle(war, 0);
+    const { blob, poster, seconds } = await recordWar(map, plan, signal, (progress) =>
+      useBattleStore.setState({ progress }),
+    );
+    const title = sides
+      .filter((side) => side.countryIds.length > 0)
+      .map(nameOf)
+      .join(" vs ");
+    useBattleStore.setState({
+      video: {
+        url: URL.createObjectURL(blob),
+        poster,
+        fileName: videoFileName(title),
+        bytes: blob.size,
+        seconds,
+        width: plan.width,
+        height: plan.height,
+        options: videoOptions,
+      },
+    });
+  } catch (error) {
+    // Called off: whoever did so has taken over from here.
+    if (signal.aborted) return;
+    videoError =
+      error instanceof VideoError
+        ? error.message
+        : "This device stopped writing the video. Try 720p, or close other tabs and apps.";
+  }
+  stop();
+  playback.pause();
+  useBattleStore.setState({ phase: "result", progress: null, videoError });
+  stageBattle(result, result.keyframes.length - 1);
+}
+
+/** Back to the result, without a video. */
+export function cancelVideo(): void {
+  const { result } = useBattleStore.getState();
+  if (!result) return;
+  endSession();
+  useBattleStore.setState({ phase: "result", progress: null });
+  stageBattle(result, result.keyframes.length - 1);
 }

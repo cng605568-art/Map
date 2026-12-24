@@ -1,10 +1,10 @@
 "use client";
 
 import {
-  Clapperboard,
   FilePenLine,
   Flag as FlagIcon,
   LoaderCircle,
+  Maximize,
   RotateCcw,
   Swords,
   Undo2,
@@ -31,6 +31,7 @@ import {
   startBattle,
   watchBattle,
 } from "./battleActions";
+import { VideoCard, VideoDownload } from "./BattleVideo";
 
 /** Playback position in steps coarse enough not to render sixty times a second. */
 function useProgress(): number {
@@ -211,6 +212,7 @@ function daysInWords(days: number): string {
 
 export function BattleOver({ result }: { result: BattleResult }) {
   const [asking, setAsking] = useState(false);
+  const video = useBattleStore((s) => s.video);
   const winner = result.factions.find((f) => f.id === result.outcome.winnerId);
   if (!winner) return null;
   return (
@@ -232,6 +234,7 @@ export function BattleOver({ result }: { result: BattleResult }) {
             </p>
           </div>
         </div>
+        <VideoCard />
         <dl className="grid text-[13px]">
           {result.factions.map((faction, i) => (
             <div
@@ -256,15 +259,15 @@ export function BattleOver({ result }: { result: BattleResult }) {
             Watch again
           </Button>
           <Button
-            icon={<Clapperboard size={15} aria-hidden />}
-            title="Hides every control, for recording"
+            icon={<Maximize size={15} aria-hidden />}
+            title="Plays it again without any controls"
             onClick={() => {
               useWarStore.getState().setCinema(true);
               fillPhoneScreen();
               watchBattle();
             }}
           >
-            Film it
+            Full screen
           </Button>
           <Button icon={<Undo2 size={15} aria-hidden />} onClick={changeCountries}>
             New line-up
@@ -284,13 +287,14 @@ export function BattleOver({ result }: { result: BattleResult }) {
       </div>
       <div className="battle-footer">
         <Button
-          variant="accent"
+          variant={video ? "solid" : "accent"}
           icon={<FlagIcon size={15} aria-hidden />}
-          className="flex-1"
+          className={video ? undefined : "flex-1"}
           onClick={() => void startBattle()}
         >
           Rematch
         </Button>
+        {video && <VideoDownload video={video} />}
       </div>
       <KeepDialog open={asking} onClose={() => setAsking(false)} />
     </>

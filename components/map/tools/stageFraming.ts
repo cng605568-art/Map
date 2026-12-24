@@ -18,6 +18,7 @@ const MIN_POSE_ZOOM = 1;
 export const TO_STORED_POSE = { toStoredPose: true };
 
 let zoomOffset = 0;
+let refit: (() => void) | null = null;
 /** Set while a resize moves the camera: the shot is still the same one. */
 let reframing = false;
 
@@ -33,6 +34,17 @@ function offsetFor({ clientWidth, clientHeight }: HTMLElement): number {
 /** Zoom to add to a stored `CameraPose` before handing it to the map. */
 export function getStageZoomOffset(): number {
   return zoomOffset;
+}
+
+/** Takes in a new size of the stage right now, where the browser would first draw a frame. */
+export function refitStage(): void {
+  refit?.();
+}
+
+/** What a stage of this size shows of a composed shot, in pixels of the reference stage. */
+export function framedArea(width: number, height: number): { width: number; height: number } {
+  const scale = Math.min(width / REFERENCE_STAGE.width, height / REFERENCE_STAGE.height);
+  return { width: width / scale, height: height / scale };
 }
 
 /** True while the map moves only because its stage changed size. */
@@ -124,7 +136,9 @@ export function attachStageFraming(map: MapLibreMap, container: HTMLElement): ()
   const observer = new ResizeObserver(onResize);
   observer.observe(container);
   map.on("moveend", onMoveEnd);
+  refit = onResize;
   return () => {
+    refit = null;
     observer.disconnect();
     map.off("moveend", onMoveEnd);
     zoomOffset = 0;

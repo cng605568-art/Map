@@ -22,6 +22,8 @@ const SETTLE_FRAMES = 12;
 
 interface GraphicsState {
   graphics: Graphics;
+  /** Set while a video is made, which needs a picture of an exact size. */
+  fixedRatio: number | null;
   setGraphics(graphics: Graphics): void;
 }
 
@@ -37,6 +39,7 @@ function readChoice(): Graphics {
 /** Belongs to the device, not to the project, so it is kept in this browser. */
 export const useGraphics = create<GraphicsState>()((set) => ({
   graphics: typeof window === "undefined" ? "auto" : readChoice(),
+  fixedRatio: null,
   setGraphics: (graphics) => {
     set({ graphics });
     try {
@@ -81,7 +84,8 @@ export function attachRenderQuality(map: MapLibreMap): () => void {
     const now = performance.now();
     const took = now - last;
     last = now;
-    if (isFutile || useGraphics.getState().graphics !== "auto" || took > IDLE_MS) return;
+    const { graphics, fixedRatio } = useGraphics.getState();
+    if (isFutile || graphics !== "auto" || fixedRatio !== null || took > IDLE_MS) return;
     if (skip > 0) {
       skip -= 1;
       return;
@@ -111,11 +115,11 @@ export function attachRenderQuality(map: MapLibreMap): () => void {
 
   apply(ratio);
   map.on("render", onRender);
-  const unsubscribe = useGraphics.subscribe(({ graphics }) => {
+  const unsubscribe = useGraphics.subscribe(({ graphics, fixedRatio }) => {
     trial = null;
     isFutile = false;
     average = 16;
-    apply(startingRatio(graphics));
+    apply(fixedRatio ?? startingRatio(graphics));
   });
   return () => {
     map.off("render", onRender);

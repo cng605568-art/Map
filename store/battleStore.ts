@@ -1,9 +1,25 @@
 import { create } from "zustand";
 import type { CountryStats } from "@/lib/battle/roster";
+import type { BattleOrder } from "@/lib/battle/fight";
 import type { BattleBalance, BattleLength, BattleMode, BattleResult } from "@/lib/battle/types";
+import type { VideoFps, VideoOptions } from "@/lib/video/format";
+import type { Progress } from "@/lib/video/record";
 
 /** "off" is the editor; everything else is Battle mode. */
-export type BattlePhase = "off" | "setup" | "fighting" | "watching" | "result";
+export type BattlePhase = "off" | "setup" | "fighting" | "watching" | "filming" | "result";
+
+/** A finished video of the battle in `result`. */
+export interface BattleVideo {
+  url: string;
+  /** A still, as a data URL. */
+  poster: string;
+  fileName: string;
+  bytes: number;
+  seconds: number;
+  width: number;
+  height: number;
+  options: VideoOptions;
+}
 
 export interface BattleSideSetup {
   /** Also the faction id. */
@@ -26,6 +42,15 @@ export interface BattleState {
   length: BattleLength;
   stats: CountryStats | null;
   result: BattleResult | null;
+  /** What `result` was made from, to fight the same battle again for another picture. */
+  order: BattleOrder | null;
+  /** Makes a video as soon as the battle is decided, instead of only showing it. */
+  autoVideo: boolean;
+  videoOptions: VideoOptions;
+  /** While `phase` is "filming". */
+  progress: Progress | null;
+  video: BattleVideo | null;
+  videoError: string | null;
   error: string | null;
 }
 
@@ -49,6 +74,12 @@ export function newSide(index: number): BattleSideSetup {
   return { id: `side-${index}`, isDefaultName: true, countryIds: [], ...color };
 }
 
+/** Twice the frames take twice as long to make, which on a phone is long. */
+function startingFps(): VideoFps {
+  const isTouch = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+  return isTouch ? 30 : 60;
+}
+
 /** Setup and progress of a battle. The battle itself lives in the project store, as keyframes. */
 export const useBattleStore = create<BattleState>()(() => ({
   phase: "off",
@@ -59,6 +90,12 @@ export const useBattleStore = create<BattleState>()(() => ({
   length: "medium",
   stats: null,
   result: null,
+  order: null,
+  autoVideo: false,
+  videoOptions: { quality: "1080p", fps: startingFps() },
+  progress: null,
+  video: null,
+  videoError: null,
   error: null,
 }));
 

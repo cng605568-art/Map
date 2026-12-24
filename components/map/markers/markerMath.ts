@@ -31,6 +31,11 @@ export function counterSizePx(stageWidth: number, stageHeight: number, zoom: num
   return clamp(relative, COUNTER_MIN_PX, COUNTER_MAX_PX) * zoomFactor(zoom);
 }
 
+export function stampSizePx(stageWidth: number, stageHeight: number, zoom: number): number {
+  const relative = (Math.min(stageWidth, stageHeight) * STAMP_CQMIN) / 100;
+  return clamp(relative, STAMP_MIN_PX, STAMP_MAX_PX) * zoomFactor(zoom);
+}
+
 const DIGIT_EM = 0.62;
 const COMMA_EM = 0.3;
 const CAP_HEIGHT_EM = 0.7;

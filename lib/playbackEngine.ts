@@ -304,6 +304,8 @@ export interface PlaybackController {
   stop(): void;
   /** Float keyframe index. Keeps playing from there when it was playing. */
   seek(position: number): void;
+  /** Shows one moment as playback would, without starting the clock. For making a video. */
+  showFrame(position: number): void;
   next(): void;
   previous(): void;
   /** Loads a keyframe for editing and eases the camera to its pose. */
@@ -702,6 +704,12 @@ export function createPlaybackEngine(overrides: Partial<PlaybackDeps> = {}): Pla
     if (target !== null) moveCamera(target);
   }
 
+  function showFrame(position: number): void {
+    halt();
+    render(position, "playing");
+    moveCamera(position);
+  }
+
   function step(target: number): void {
     const wasPlaying = store.getState().playback.status === "playing";
     const reached = goTo(target);
@@ -787,7 +795,20 @@ export function createPlaybackEngine(overrides: Partial<PlaybackDeps> = {}): Pla
     shownPose = null;
   }
 
-  return { play, pause, toggle, stop, seek, next, previous, open, setFilm, watch, dispose };
+  return {
+    play,
+    pause,
+    toggle,
+    stop,
+    seek,
+    showFrame,
+    next,
+    previous,
+    open,
+    setFilm,
+    watch,
+    dispose,
+  };
 }
 
 /** The app's one transport. */

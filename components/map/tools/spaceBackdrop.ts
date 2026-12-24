@@ -1,4 +1,5 @@
 import type { Map as MapLibreMap } from "maplibre-gl";
+import type { LngLat } from "@/types/war";
 
 const TILE = 1024;
 const STAR_COUNT = 700;
@@ -12,7 +13,7 @@ function randomSequence(seed: number): () => number {
   };
 }
 
-function paintStars(): string | null {
+function paintStars(): HTMLCanvasElement | null {
   const canvas = document.createElement("canvas");
   canvas.width = TILE;
   canvas.height = TILE;
@@ -32,7 +33,7 @@ function paintStars(): string | null {
     context.arc(x, y, radius, 0, Math.PI * 2);
     context.fill();
   }
-  return canvas.toDataURL("image/png");
+  return canvas;
 }
 
 /** The halo disc as styled in map.css: half its width, and the globe's share of that. */
@@ -66,6 +67,59 @@ function viewOfGlobe(map: MapLibreMap): GlobeView {
   return { eye, tilt, spread, spaceVisible: toCorner < Math.cos(spread) };
 }
 
+/** The air around the rim: distance from the centre as a share of the globe's radius. */
+const AIR: readonly [at: number, color: string][] = [
+  [0.995, "rgb(120 190 255 / 56%)"],
+  [1.012, "rgb(78 150 242 / 34%)"],
+  [1.035, "rgb(56 122 222 / 19%)"],
+  [1.08, "rgb(42 98 196 / 8%)"],
+  [1 / RIM_SHARE, "rgb(42 98 196 / 0%)"],
+];
+
+/**
+ * The same sky for a frame of a video, on a canvas measured in pixels of the map. Only
+ * for a camera that looks straight down, as it does all through a battle.
+ */
+export function createSpacePainter(): (context: CanvasRenderingContext2D, map: MapLibreMap) => void {
+  const stars = paintStars();
+  return (context, map) => {
+    const { clientWidth: width, clientHeight: height } = map.getContainer();
+    context.fillStyle = "#02040a";
+    context.fillRect(0, 0, width, height);
+    const { eye, spread, spaceVisible } = viewOfGlobe(map);
+    if (!spaceVisible) return;
+    const { lng, lat } = map.getCenter();
+    const pattern = stars && context.createPattern(stars, "repeat");
+    if (pattern) {
+      pattern.setTransform(new DOMMatrix([1, 0, 0, 1, (-lng / 360) * TILE, (lat / 360) * TILE]));
+      context.fillStyle = pattern;
+      context.fillRect(0, 0, width, height);
+    }
+    const radius = eye * Math.tan(spread);
+    const air = context.createRadialGradient(
+      width / 2,
+      height / 2,
+      0,
+      width / 2,
+      height / 2,
+      radius / RIM_SHARE,
+    );
+    for (const [at, color] of AIR) air.addColorStop(Math.min(1, at * RIM_SHARE), color);
+    context.fillStyle = air;
+    context.fillRect(0, 0, width, height);
+  };
+}
+
+/** Whether a place is on the far side of the globe, for a camera that looks straight down. */
+export function isBehindGlobe(map: MapLibreMap, [lng, lat]: LngLat): boolean {
+  const center = map.getCenter();
+  const rad = Math.PI / 180;
+  const cosine =
+    Math.sin(center.lat * rad) * Math.sin(lat * rad) +
+    Math.cos(center.lat * rad) * Math.cos(lat * rad) * Math.cos((lng - center.lng) * rad);
+  return cosine < Math.sin(viewOfGlobe(map).spread);
+}
+
 /**
  * Fills the element behind the globe with a halo of atmosphere and with stars
  * that drift as the planet turns. One full turn moves the pattern by exactly one
@@ -73,7 +127,7 @@ function viewOfGlobe(map: MapLibreMap): GlobeView {
  */
 export function attachSpaceBackdrop(map: MapLibreMap, element: HTMLElement): () => void {
   const stars = paintStars();
-  if (stars) element.style.backgroundImage = `url(${stars})`;
+  if (stars) element.style.backgroundImage = `url(${stars.toDataURL("image/png")})`;
   const halo = document.createElement("div");
   halo.className = "war-map__halo";
   element.append(halo);

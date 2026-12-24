@@ -81,6 +81,11 @@ function keyframeStepOf(event: KeyboardEvent): -1 | 1 | null {
   return null;
 }
 
+/** A video is being made of what is on stage, so nothing may touch it. */
+function isFilming(): boolean {
+  return useBattleStore.getState().phase === "filming";
+}
+
 function isInBattle(): boolean {
   return selectInBattle(useBattleStore.getState());
 }
@@ -242,7 +247,7 @@ export function useKeyboardShortcuts(): void {
         event.preventDefault();
         return;
       }
-      if (isTyping(event.target) || isDialogOpen()) return;
+      if (isTyping(event.target) || isDialogOpen() || isFilming()) return;
       if (event.code === "Space") {
         if (!command) onSpaceDown(event);
         return;

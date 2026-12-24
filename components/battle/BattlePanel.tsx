@@ -5,6 +5,7 @@ import { useBattleStore } from "@/store/battleStore";
 import "./battle.css";
 import { BattleFighting, BattleOver, BattleWatching } from "./BattleReport";
 import { BattleSetup } from "./BattleSetup";
+import { BattleFilming } from "./BattleVideo";
 
 /** Beside the map on a wide screen, below it on a phone, so that both stay in view. */
 export function BattlePanel() {
@@ -21,6 +22,7 @@ export function BattlePanel() {
       {phase === "setup" && <BattleSetup />}
       {phase === "fighting" && <BattleFighting />}
       {phase === "watching" && result && <BattleWatching result={result} />}
+      {phase === "filming" && <BattleFilming />}
       {phase === "result" && result && <BattleOver result={result} />}
     </aside>
   );

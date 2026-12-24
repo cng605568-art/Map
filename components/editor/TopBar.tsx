@@ -26,6 +26,7 @@ import { Switch } from "@/components/ui/Switch";
 import { PHONE_QUERY, useMediaQuery } from "@/components/ui/useMediaQuery";
 import { enterBattle, leaveBattle } from "@/components/battle/battleActions";
 import { APP_NAME } from "@/lib/constants";
+import { cx } from "@/lib/utils";
 import { selectInBattle, useBattleStore } from "@/store/battleStore";
 import { useWarStore } from "@/store/warStore";
 import type { ProjectionMode } from "@/types/war";
@@ -484,6 +485,7 @@ export function TopBar() {
   const narrow = useMediaQuery(NARROW_QUERY);
   const isPhone = useMediaQuery(PHONE_QUERY);
   const inBattle = useBattleStore(selectInBattle);
+  const isFilming = useBattleStore((s) => s.phase === "filming");
   return (
     <header className="topbar flex h-11 min-w-0 items-center border-b border-white/10 bg-chrome-900 pr-2 pl-3.5 [grid-area:top]">
       <div className="topbar-brand mr-1.5 flex shrink-0 items-center gap-2">
@@ -497,7 +499,11 @@ export function TopBar() {
           <ProjectName />
         </>
       )}
-      <div className="ml-auto flex shrink-0 items-center pl-2">
+      <div
+        className={cx("ml-auto flex shrink-0 items-center pl-2", isFilming && "opacity-40")}
+        // These change what the map looks like, and with it the video that is being made.
+        inert={isFilming}
+      >
         {narrow ? (
           <>
             {!inBattle && (isPhone ? <HistoryButtons /> : <SaveButton />)}

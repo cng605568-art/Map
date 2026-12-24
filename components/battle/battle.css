@@ -332,3 +332,71 @@
     content: "";
   }
 }
+
+/* -------------------------------------------------------------- */
+/* Video                                                           */
+/* -------------------------------------------------------------- */
+
+/* Covers the map, which has the size of the video and not that of the stage. */
+.film-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  display: grid;
+  place-items: center;
+  background: #000;
+}
+.film-screen canvas {
+  width: min(100cqw, 100cqh * 16 / 9);
+  aspect-ratio: 16 / 9;
+}
+.film-progress {
+  width: min(240px, 100%);
+  height: 6px;
+  margin: 4px 0;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--color-chrome-700);
+}
+.film-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #fff;
+}
+.film-card {
+  display: grid;
+  gap: 8px;
+}
+.film-result {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-control);
+  background: #000;
+}
+.film-download {
+  display: inline-flex;
+  height: 32px;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: var(--radius-control);
+  background: #fff;
+  color: var(--color-chrome-950);
+  font-size: 13px;
+  font-weight: 600;
+  transition: background-color 150ms;
+}
+.film-download:hover {
+  background: var(--color-chrome-100);
+}
+.film-download:active {
+  background: var(--color-chrome-300);
+}
+
+@media (pointer: coarse) {
+  .film-download {
+    height: 40px;
+  }
+}

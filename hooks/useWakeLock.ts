@@ -1,9 +1,12 @@
 import { useEffect } from "react";
+import { useBattleStore } from "@/store/battleStore";
 import { useWarStore } from "@/store/warStore";
 
 /** Keeps a phone's screen from dimming in the middle of a time-lapse or a recording. */
 export function useWakeLock(): void {
-  const wanted = useWarStore((s) => s.cinema || s.playback.status === "playing");
+  const isFilming = useBattleStore((s) => s.phase === "filming");
+  const isWatched = useWarStore((s) => s.cinema || s.playback.status === "playing");
+  const wanted = isFilming || isWatched;
 
   useEffect(() => {
     // Missing in older browsers and on plain http.

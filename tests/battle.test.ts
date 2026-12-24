@@ -202,3 +202,17 @@ describe("other wars", () => {
     expect(keyframes.every(({ camera }) => Number.isFinite(camera.zoom))).toBe(true);
   });
 });
+
+describe("the same battle for another picture", () => {
+  it("is the same war, only with other cameras", () => {
+    const tall = battle([["DEU"], ["FRA"]], { frame: { width: 1264, height: 2400 } });
+    const wide = battle([["DEU"], ["FRA"]], { frame: { width: 1273, height: 716 } });
+    expect(wide.outcome).toEqual(tall.outcome);
+    expect(wide.film.ticks).toEqual(tall.film.ticks);
+    expect(wide.film.flips).toEqual(tall.film.flips);
+    expect(wide.keyframes.map((k) => k.scene.headline)).toEqual(
+      tall.keyframes.map((k) => k.scene.headline),
+    );
+    expect(wide.film.shots).not.toEqual(tall.film.shots);
+  });
+});
