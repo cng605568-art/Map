@@ -20,6 +20,7 @@ import type {
   Flag,
   Keyframe,
   LngLat,
+  Headline,
   PipMedia,
   ProjectFile,
   ProjectSettings,
@@ -143,6 +144,12 @@ export function exportProjectFile(project: ProjectFile): string {
     troops: scene.troops.map((t) => ({ ...t, position: writePosition(t.position) })),
     stamps: scene.stamps.map((s) => ({ ...s, position: writePosition(s.position) })),
     pip: scene.pip && { ...scene.pip, src: poolSrc(scene.pip.src) },
+    ...(scene.headline && {
+      headline: {
+        ...scene.headline,
+        flag: scene.headline.flag && writeFlag(scene.headline.flag),
+      },
+    }),
   }));
 
   const head = {
@@ -442,6 +449,7 @@ class Reader {
   scene(value: unknown): Scene {
     const raw = this.resolve("scenes", value);
     if (!isObject(raw)) throw damaged("one of its scenes is not readable");
+    const headline = this.headline(raw.headline);
     return this.once(raw, () => ({
       date: readText(raw.date, EMPTY_SCENE.date),
       territories: this.territories(raw.territories),
@@ -450,7 +458,14 @@ class Reader {
       troops: this.troops(raw.troops),
       stamps: this.stamps(raw.stamps),
       pip: this.pip(raw.pip),
+      ...(headline && { headline }),
     }));
+  }
+
+  private headline(value: unknown): Headline | null {
+    const raw = isObject(value) ? value : {};
+    const text = readText(raw.text, "", 120);
+    return text ? { text, flag: raw.flag ? this.flag(raw.flag) : null } : null;
   }
 }
 
@@ -635,8 +650,8 @@ export function projectFileName(name: string): string {
   return `${safe || "frontline-project"}.json`;
 }
 
-export function downloadProject(): void {
-  const project = useWarStore.getState().exportProject();
+/** Downloads the open project, or another one that is not on screen right now. */
+export function downloadProject(project = useWarStore.getState().exportProject()): void {
   const url = URL.createObjectURL(
     new Blob([exportProjectFile(project)], { type: "application/json" }),
   );

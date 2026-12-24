@@ -2,12 +2,15 @@
 
 import { type GeoJSONSource, Map as MapLibreMap, setWorkerUrl } from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
+import { toggleCountry } from "@/components/battle/battleActions";
 import { Button } from "@/components/ui/Button";
 import { SATELLITE_ATTRIBUTION } from "@/lib/constants";
 import { type CountryData, loadCountries, withOutlines } from "@/lib/countries";
 import { getGeoClient } from "@/lib/geoClient";
 import { buildMapStyle, LAYERS, SOURCES } from "@/lib/mapStyle";
+import { attachRenderQuality, startingRatio, useGraphics } from "@/lib/renderQuality";
 import { startTilePrefetch } from "@/lib/tilePrefetch";
+import { useBattleStore } from "@/store/battleStore";
 import { useMapStore } from "@/store/mapStore";
 import { useWarStore } from "@/store/warStore";
 import type { ToolId } from "@/types/war";
@@ -43,6 +46,7 @@ function createMap(container: HTMLElement): MapLibreMap {
     maxPitch: 72,
     attributionControl: false,
     trackResize: false,
+    pixelRatio: startingRatio(useGraphics.getState().graphics),
     // Smooths the globe's rim; dense screens do not need it.
     canvasContextAttributes: { antialias: window.devicePixelRatio < 2 },
     locale: { "Map.Title": "War map" },
@@ -100,6 +104,7 @@ export function WarMap() {
   const showBorders = useWarStore((s) => s.settings.showBorders);
   const cinemaCredit = useWarStore((s) => s.settings.cinemaCredit);
   const grabbing = useToolStore((s) => s.grabbing);
+  const battle = useBattleStore((s) => s.phase);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -120,6 +125,7 @@ export function WarMap() {
       attachMiddleDragPan(instance),
       attachFocusRing(instance),
       attachTileWatch(instance),
+      attachRenderQuality(instance),
     ];
     let lostTimer = 0;
     let disposed = false;
@@ -185,7 +191,14 @@ export function WarMap() {
     return attachSpaceBackdrop(map, space);
   }, [map, projection]);
 
-  useEffect(() => (map ? attachTool(map, tool) : undefined), [map, tool]);
+  useEffect(() => {
+    if (!map) return;
+    if (battle === "off") return attachTool(map, tool);
+    // While a battle runs the map is only there to be watched and moved.
+    setClickZoom(map, battle === "setup" ? "country" : "pan");
+    if (battle !== "setup") return;
+    return attachCountryTool(map, (country) => toggleCountry(country.properties.id));
+  }, [map, tool, battle]);
 
   useEffect(() => {
     const container = containerRef.current;

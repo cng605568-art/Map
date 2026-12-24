@@ -26,6 +26,9 @@ let generation = 0;
 let stopSaving: (() => void) | null = null;
 let warnedAboutSpace = false;
 let warnedAboutTabs = false;
+/** Set while something is on stage that must not replace the saved project. */
+let onHold = false;
+let saveNow: (() => void) | null = null;
 
 /**
  * Kept open between saves. A closing page only gets to finish what it has already
@@ -169,7 +172,7 @@ export function startAutosave(): () => void {
   };
   /** Playback only shows what was already there, so at a pinch any frame of it will do. */
   const flushNow = () => {
-    if (!dirty || !isOurs || useWarStore.getState().isPainting) return;
+    if (onHold || !dirty || !isOurs || useWarStore.getState().isPainting) return;
     cancel();
     dirty = false;
     void save();
@@ -199,6 +202,7 @@ export function startAutosave(): () => void {
   });
 
   const unsubscribe = useWarStore.subscribe((state, previous) => {
+    if (onHold) return;
     const wasPlaying = previous.playback.status === "playing";
     // Playback writes a scene per frame and holds saves back: whatever is waiting goes first.
     if (!wasPlaying && state.playback.status === "playing") flushNow();
@@ -221,6 +225,7 @@ export function startAutosave(): () => void {
     dirty = false;
   };
   stopSaving = discard;
+  saveNow = flushNow;
 
   return () => {
     unsubscribe();
@@ -230,7 +235,22 @@ export function startAutosave(): () => void {
     cancel();
     letGo();
     if (stopSaving === discard) stopSaving = null;
+    if (saveNow === flushNow) saveNow = null;
   };
+}
+
+/**
+ * Battles play out in the same store as the project. While one does, the project is
+ * saved as it was and left alone. Put it back before releasing the hold.
+ */
+export function holdAutosave(): void {
+  if (onHold) return;
+  saveNow?.();
+  onHold = true;
+}
+
+export function releaseAutosave(): void {
+  onHold = false;
 }
 
 /**

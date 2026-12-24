@@ -11,6 +11,7 @@ import { restoreAutosave, startAutosave } from "@/lib/autosave";
 import { APP_NAME } from "@/lib/constants";
 import { getGeoClient } from "@/lib/geoClient";
 import { playback } from "@/lib/playbackEngine";
+import { selectInBattle, useBattleStore } from "@/store/battleStore";
 import { selectActiveFaction, useWarStore } from "@/store/warStore";
 
 /** Silence for this long means the drag has left the window. */
@@ -74,7 +75,9 @@ function attachProjectDrop(): () => void {
   let timer = 0;
   const { setDropActive } = useEditorUi.getState();
   const isBusy = () =>
-    useWarStore.getState().cinema || document.querySelector("dialog[open]") !== null;
+    useWarStore.getState().cinema ||
+    selectInBattle(useBattleStore.getState()) ||
+    document.querySelector("dialog[open]") !== null;
   const stop = () => {
     window.clearTimeout(timer);
     setDropActive(false);

@@ -83,7 +83,19 @@ interface Hit {
   at: LngLat;
 }
 
-export function attachCountryTool(map: MapLibreMap): () => void {
+/** Annexes the clicked country for the active faction, or releases it. */
+function claimCountry(country: CountryFeature, release: boolean): void {
+  const state = useWarStore.getState();
+  if (!selectActiveFaction(state)) return;
+  if (state.playback.status === "playing") state.setPlayback({ status: "paused" });
+  enqueueClaim({ country, factionId: state.activeFactionId, release, epoch: state.projectEpoch });
+}
+
+/** Hovering and clicking countries. What a click does is up to the caller. */
+export function attachCountryTool(
+  map: MapLibreMap,
+  onPick: (country: CountryFeature, isAlternate: boolean) => void = claimCountry,
+): () => void {
   const canvas = map.getCanvas();
   const container = map.getCanvasContainer();
   let lookup: CountryLookup | null = null;
@@ -191,15 +203,7 @@ export function attachCountryTool(map: MapLibreMap): () => void {
   const onClick = (event: MapMouseEvent) => {
     if (dragged || event.originalEvent.target !== canvas) return;
     const country = hitAt(event.point.x, event.point.y)?.country;
-    const state = useWarStore.getState();
-    if (!country || !selectActiveFaction(state)) return;
-    if (state.playback.status === "playing") state.setPlayback({ status: "paused" });
-    enqueueClaim({
-      country,
-      factionId: state.activeFactionId,
-      release: event.originalEvent.altKey,
-      epoch: state.projectEpoch,
-    });
+    if (country) onPick(country, event.originalEvent.altKey);
   };
 
   const setVisible = (visible: boolean) => {

@@ -24,6 +24,7 @@ import type {
   Faction,
   FactionId,
   Flag,
+  Headline,
   Keyframe,
   PipMedia,
   PlaybackState,
@@ -123,6 +124,7 @@ export interface WarActions {
   setCasualties(factionId: FactionId, value: number): void;
   setDate(date: string): void;
   setPip(pip: PipMedia | null): void;
+  setHeadline(headline: Headline | null): void;
 
   /* markers. `live` skips the undo checkpoint, for drags and slider moves. */
   addTroops(markers: Omit<TroopMarker, "id">[]): string[];
@@ -444,6 +446,8 @@ export const useWarStore = create<WarStore>()(
 
     setDate: (date) => set((s) => ({ ...pushHistory(s), scene: { ...s.scene, date } })),
     setPip: (pip) => set((s) => ({ ...pushHistory(s), scene: { ...s.scene, pip } })),
+    setHeadline: (headline) =>
+      set((s) => ({ ...pushHistory(s), scene: { ...s.scene, headline } })),
 
     addTroops: (markers) => {
       const created = markers.map((m) => ({

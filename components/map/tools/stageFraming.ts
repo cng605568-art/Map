@@ -7,7 +7,7 @@ import type { CameraPose } from "@/types/war";
  * Every other stage, be it cinema mode, a laptop or a phone, zooms by as much as
  * it is larger or smaller, so a shot frames the same land wherever it is opened.
  */
-const REFERENCE_STAGE = { width: 1264, height: 716 };
+export const REFERENCE_STAGE = { width: 1264, height: 716 };
 /** Furthest a pose may zoom out. */
 const MIN_POSE_ZOOM = 1;
 

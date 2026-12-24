@@ -2,6 +2,7 @@ import { APP_NAME } from "@/lib/constants";
 import { cx } from "@/lib/utils";
 import { BrandMark } from "./BrandMark";
 import "./editor.css";
+import "./mobile.css";
 import "./topbar.css";
 
 /**
@@ -29,6 +30,7 @@ export function AppSkeleton({ overlay }: { overlay?: boolean }) {
         </noscript>
       </div>
       <div className="inspector border-l border-white/10 bg-chrome-900 [grid-area:inspector]" />
+      <div className="quickbar" />
       <div className="dock-skeleton border-t border-white/10 bg-chrome-900 [grid-area:dock]" />
     </div>
   );

@@ -1,14 +1,18 @@
 "use client";
 
 import { LucideProvider } from "lucide-react";
+import { useEffect } from "react";
+import { BattlePanel } from "@/components/battle/BattlePanel";
 import { AppSkeleton } from "@/components/editor/AppSkeleton";
 import { CinemaControls } from "@/components/editor/CinemaControls";
+import { QuickBar } from "@/components/editor/QuickBar";
 import { TopBar } from "@/components/editor/TopBar";
 import { ToolRail } from "@/components/editor/ToolRail";
 import { Inspector } from "@/components/editor/Inspector";
 import { Atmosphere } from "@/components/hud/Atmosphere";
 import { CasualtiesPanel } from "@/components/hud/CasualtiesPanel";
 import { DateHud } from "@/components/hud/DateHud";
+import { HeadlineHud } from "@/components/hud/HeadlineHud";
 import { MarkerLayer } from "@/components/map/MarkerLayer";
 import { WarMap } from "@/components/map/WarMap";
 import { TimelineDock } from "@/components/timeline/TimelineDock";
@@ -16,28 +20,49 @@ import { Toaster } from "@/components/ui/Toaster";
 import { Tooltips } from "@/components/ui/Tooltips";
 import { useAppLifecycle } from "@/hooks/useAppLifecycle";
 import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
+import { useWakeLock } from "@/hooks/useWakeLock";
+import { playback } from "@/lib/playbackEngine";
+import { selectInBattle, useBattleStore } from "@/store/battleStore";
 import { useWarStore } from "@/store/warStore";
+import "@/components/editor/mobile.css";
 
 export default function WarMapApp() {
   const cinema = useWarStore((s) => s.cinema);
+  const inBattle = useBattleStore(selectInBattle);
   const opened = useAppLifecycle();
   useKeyboardShortcuts();
+  useWakeLock();
+
+  // Playback goes on without its controls, so cinema mode can hide them.
+  useEffect(() => playback.watch(), []);
 
   return (
     // One line weight for every icon, whatever its size.
     <LucideProvider strokeWidth={1.5} absoluteStrokeWidth>
-      <div className="app-frame" data-cinema={cinema || undefined} inert={!opened}>
+      <div
+        className="app-frame"
+        data-cinema={cinema || undefined}
+        data-battle={inBattle || undefined}
+        inert={!opened}
+      >
         {!cinema && <TopBar />}
-        {!cinema && <ToolRail />}
+        {!cinema && !inBattle && <ToolRail />}
         <main className="stage" aria-label="War map">
           <WarMap />
           <MarkerLayer />
           <Atmosphere />
           <CasualtiesPanel />
           <DateHud />
+          <HeadlineHud />
         </main>
-        {!cinema && <Inspector />}
-        {!cinema && <TimelineDock />}
+        {!cinema && !inBattle && (
+          <>
+            <QuickBar />
+            <Inspector />
+            <TimelineDock />
+          </>
+        )}
+        {!cinema && inBattle && <BattlePanel />}
         <CinemaControls />
         <Toaster />
       </div>

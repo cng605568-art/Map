@@ -16,6 +16,7 @@ import { FlagImage } from "@/components/ui/FlagImage";
 import { IconButton } from "@/components/ui/IconButton";
 import { Popover } from "@/components/ui/Popover";
 import { radioKeys } from "@/components/ui/radioKeys";
+import { PHONE_QUERY, useMediaQuery } from "@/components/ui/useMediaQuery";
 import { cx } from "@/lib/utils";
 import { selectActiveFaction, useWarStore } from "@/store/warStore";
 import type { ToolId } from "@/types/war";
@@ -25,12 +26,21 @@ import { usePopoverFocus } from "./panels/usePopoverFocus";
 import { commandShortcut, isApple } from "./projectActions";
 import "./editor.css";
 
-const TOOLS: readonly { id: ToolId; label: string; shortcut: string; Icon: LucideIcon }[] = [
-  { id: "pan", label: "Navigate", shortcut: "V", Icon: Hand },
-  { id: "country", label: "Assign countries", shortcut: "C", Icon: FlagIcon },
-  { id: "brush", label: "Brush", shortcut: "B", Icon: Paintbrush },
-  { id: "troops", label: "Troop counters", shortcut: "T", Icon: Users },
-  { id: "stamp", label: "Battle stamps", shortcut: "S", Icon: Swords },
+interface Tool {
+  id: ToolId;
+  label: string;
+  /** Printed under the icon on a phone. */
+  short: string;
+  shortcut: string;
+  Icon: LucideIcon;
+}
+
+const TOOLS: readonly Tool[] = [
+  { id: "pan", label: "Navigate", short: "Move", shortcut: "V", Icon: Hand },
+  { id: "country", label: "Assign countries", short: "Assign", shortcut: "C", Icon: FlagIcon },
+  { id: "brush", label: "Brush", short: "Brush", shortcut: "B", Icon: Paintbrush },
+  { id: "troops", label: "Troop counters", short: "Troops", shortcut: "T", Icon: Users },
+  { id: "stamp", label: "Battle stamps", short: "Stamps", shortcut: "S", Icon: Swords },
 ];
 
 function ToolButtons() {
@@ -52,10 +62,11 @@ function ToolButtons() {
       onKeyDown={radioKeys}
       className="rail-group"
     >
-      {TOOLS.map(({ id, label, shortcut, Icon }) => (
+      {TOOLS.map(({ id, label, short, shortcut, Icon }) => (
         <IconButton
           key={id}
           label={label}
+          data-short={short}
           shortcut={shortcut}
           size="lg"
           active={tool === id}
@@ -79,7 +90,7 @@ function HistoryButtons() {
   const undo = useWarStore((s) => s.undo);
   const redo = useWarStore((s) => s.redo);
   return (
-    <div className="rail-group">
+    <div className="rail-group rail-group--history">
       <IconButton
         label="Undo"
         shortcut={commandShortcut("Z")}
@@ -171,6 +182,7 @@ function FactionMenu({ onDone }: { onDone(): void }) {
 
 function FactionSwitch() {
   const faction = useWarStore(selectActiveFaction);
+  const isPhone = useMediaQuery(PHONE_QUERY);
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLButtonElement>(null);
   const close = useCallback(() => setOpen(false), []);
@@ -183,6 +195,7 @@ function FactionSwitch() {
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={`Active faction: ${faction.name}. Switch`}
+        data-short="Side"
         data-tip={`${faction.name}. Switch with 1 to 9`}
         onClick={() => setOpen((o) => !o)}
         className={cx(
@@ -207,7 +220,7 @@ function FactionSwitch() {
         onClose={close}
         anchorRef={anchorRef}
         label="Switch faction"
-        side="right"
+        side={isPhone ? "top" : "right"}
         className="w-60 !p-1"
       >
         <FactionMenu
@@ -229,6 +242,7 @@ function InspectorToggle() {
     <IconButton
       id={INSPECTOR_TOGGLE_ID}
       label="Inspector"
+      data-short="Options"
       size="lg"
       aria-expanded={open}
       aria-controls={INSPECTOR_ID}

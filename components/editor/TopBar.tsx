@@ -9,7 +9,11 @@ import {
   Keyboard,
   Maximize,
   Minimize,
+  PencilRuler,
+  Redo2,
   Save,
+  Swords,
+  Undo2,
   type LucideIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -19,12 +23,17 @@ import { IconButton } from "@/components/ui/IconButton";
 import { Popover } from "@/components/ui/Popover";
 import { Segmented } from "@/components/ui/Segmented";
 import { Switch } from "@/components/ui/Switch";
+import { PHONE_QUERY, useMediaQuery } from "@/components/ui/useMediaQuery";
+import { enterBattle, leaveBattle } from "@/components/battle/battleActions";
 import { APP_NAME } from "@/lib/constants";
+import { selectInBattle, useBattleStore } from "@/store/battleStore";
 import { useWarStore } from "@/store/warStore";
 import type { ProjectionMode } from "@/types/war";
 import { BrandMark } from "./BrandMark";
+import { fillPhoneScreen } from "./cinemaScreen";
 import { NewProjectDialog, OpenProjectDialog } from "./NewProjectDialog";
 import { NARROW_QUERY } from "./panels/inspectorStore";
+import { GraphicsChoice } from "./panels/SettingsPanel";
 import { commandShortcut, pickProjectFile, saveProject, useEditorUi } from "./projectActions";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 import "./topbar.css";
@@ -51,20 +60,6 @@ function BordersIcon({ size }: { size: number }) {
       <rect x="1.75" y="1.75" width="12.5" height="12.5" rx="1.5" />
       <path d="M7 1.75 5.75 5l2.5 2.75-1.5 3 .75 3.5M8.25 7.75l2.75-1 3.25 1.5" />
     </svg>
-  );
-}
-
-function subscribeNarrow(onChange: () => void): () => void {
-  const query = window.matchMedia(NARROW_QUERY);
-  query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
-}
-
-function useIsNarrow(): boolean {
-  return useSyncExternalStore(
-    subscribeNarrow,
-    () => window.matchMedia(NARROW_QUERY).matches,
-    () => false,
   );
 }
 
@@ -144,6 +139,64 @@ function Divider() {
   return <span aria-hidden className="mx-1.5 h-5 w-px shrink-0 bg-white/12" />;
 }
 
+const MODES = [
+  {
+    value: "editor",
+    title: "Paint fronts and build a time-lapse",
+    label: (
+      <>
+        <PencilRuler size={15} aria-hidden /> Editor
+      </>
+    ),
+  },
+  {
+    value: "battle",
+    title: "Pick countries and watch them fight",
+    label: (
+      <>
+        <Swords size={15} aria-hidden /> Battle
+      </>
+    ),
+  },
+] as const;
+
+function ModeSwitch() {
+  const inBattle = useBattleStore(selectInBattle);
+  const isPainting = useWarStore((s) => s.isPainting);
+  return (
+    <Segmented
+      label="Mode"
+      value={inBattle ? "battle" : "editor"}
+      options={MODES}
+      onChange={(mode) => {
+        if (isPainting) return;
+        if (mode === "battle") enterBattle();
+        else leaveBattle();
+      }}
+      className="mode-switch"
+    />
+  );
+}
+
+/** On a phone the rail at the bottom has no room for these. */
+function HistoryButtons() {
+  const playing = useWarStore((s) => s.playback.status === "playing");
+  const canUndo = useWarStore((s) => s.past.length > 0);
+  const canRedo = useWarStore((s) => s.future.length > 0);
+  const undo = useWarStore((s) => s.undo);
+  const redo = useWarStore((s) => s.redo);
+  return (
+    <>
+      <IconButton label="Undo" disabled={!canUndo || playing} onClick={undo}>
+        <Undo2 size={18} aria-hidden />
+      </IconButton>
+      <IconButton label="Redo" disabled={!canRedo || playing} onClick={redo}>
+        <Redo2 size={18} aria-hidden />
+      </IconButton>
+    </>
+  );
+}
+
 function ProjectionSwitch({ className }: { className?: string }) {
   const projection = useWarStore((s) => s.settings.projection);
   const setSettings = useWarStore((s) => s.setSettings);
@@ -187,6 +240,7 @@ function FileButton({
 }
 
 function WideControls() {
+  const inBattle = useBattleStore(selectInBattle);
   const showAtmosphere = useWarStore((s) => s.settings.showAtmosphere);
   const showBorders = useWarStore((s) => s.settings.showBorders);
   const setSettings = useWarStore((s) => s.setSettings);
@@ -211,21 +265,25 @@ function WideControls() {
           <BordersIcon size={16} />
         </IconButton>
       </div>
-      <Divider />
-      <FileButton
-        label="New"
-        title="New project"
-        Icon={FilePlus}
-        onClick={() => show({ type: "new" })}
-      />
-      <FileButton
-        label="Open"
-        title="Open project file"
-        shortcut={commandShortcut("O")}
-        Icon={FolderOpen}
-        onClick={pickProjectFile}
-      />
-      <SaveButton />
+      {!inBattle && (
+        <>
+          <Divider />
+          <FileButton
+            label="New"
+            title="New project"
+            Icon={FilePlus}
+            onClick={() => show({ type: "new" })}
+          />
+          <FileButton
+            label="Open"
+            title="Open project file"
+            shortcut={commandShortcut("O")}
+            Icon={FolderOpen}
+            onClick={pickProjectFile}
+          />
+          <SaveButton />
+        </>
+      )}
       <Divider />
       <IconButton
         label="Keyboard shortcuts"
@@ -283,7 +341,8 @@ function MenuItem({
   );
 }
 
-function OverflowMenu() {
+function OverflowMenu({ isPhone }: { isPhone: boolean }) {
+  const inBattle = useBattleStore(selectInBattle);
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLSpanElement>(null);
   const close = useCallback(() => setOpen(false), []);
@@ -318,7 +377,12 @@ function OverflowMenu() {
         label="More"
         className="topbar-menu w-64 !p-2"
       >
-        <div className="grid gap-1 px-2 pt-1 pb-2">
+        {isPhone && !inBattle && (
+          <div className="border-b border-white/10 px-1 pb-2">
+            <ProjectName />
+          </div>
+        )}
+        <div className="grid gap-1 px-2 pt-2 pb-2">
           <ProjectionSwitch className="mb-1.5 w-full" />
           <Switch
             label="Clouds and vignette"
@@ -330,14 +394,24 @@ function OverflowMenu() {
             checked={showBorders}
             onChange={(next) => setSettings({ showBorders: next })}
           />
+          <GraphicsChoice />
         </div>
         <div className="grid border-t border-white/10 pt-2">
-          <MenuItem Icon={FilePlus} onClick={run(() => show({ type: "new" }))}>
-            New project
-          </MenuItem>
-          <MenuItem Icon={FolderOpen} onClick={run(pickProjectFile)}>
-            Open project file
-          </MenuItem>
+          {!inBattle && (
+            <>
+              {isPhone && (
+                <MenuItem Icon={Save} onClick={run(saveProject)}>
+                  Save project file
+                </MenuItem>
+              )}
+              <MenuItem Icon={FilePlus} onClick={run(() => show({ type: "new" }))}>
+                New project
+              </MenuItem>
+              <MenuItem Icon={FolderOpen} onClick={run(pickProjectFile)}>
+                Open project file
+              </MenuItem>
+            </>
+          )}
           {fullscreen.available && (
             <MenuItem
               Icon={fullscreen.active ? Minimize : Maximize}
@@ -346,9 +420,11 @@ function OverflowMenu() {
               {fullscreen.active ? "Leave full screen" : "Full screen"}
             </MenuItem>
           )}
-          <MenuItem Icon={Keyboard} onClick={run(() => show({ type: "shortcuts" }))}>
-            Keyboard shortcuts
-          </MenuItem>
+          {!isPhone && (
+            <MenuItem Icon={Keyboard} onClick={run(() => show({ type: "shortcuts" }))}>
+              Keyboard shortcuts
+            </MenuItem>
+          )}
         </div>
       </Popover>
     </>
@@ -379,6 +455,7 @@ function CinemaButton() {
         onClick={(e) => {
           returnFocusToCinema = e.detail === 0;
           setCinema(true);
+          fillPhoneScreen();
         }}
       >
         <span>
@@ -404,25 +481,32 @@ function DropOverlay() {
 }
 
 export function TopBar() {
-  const narrow = useIsNarrow();
+  const narrow = useMediaQuery(NARROW_QUERY);
+  const isPhone = useMediaQuery(PHONE_QUERY);
+  const inBattle = useBattleStore(selectInBattle);
   return (
     <header className="topbar flex h-11 min-w-0 items-center border-b border-white/10 bg-chrome-900 pr-2 pl-3.5 [grid-area:top]">
-      <div className="mr-1.5 flex shrink-0 items-center gap-2">
+      <div className="topbar-brand mr-1.5 flex shrink-0 items-center gap-2">
         <BrandMark size={20} />
         <h1 className="topbar-wordmark">{APP_NAME}</h1>
       </div>
-      <Divider />
-      <ProjectName />
+      <ModeSwitch />
+      {!isPhone && !inBattle && (
+        <>
+          <Divider />
+          <ProjectName />
+        </>
+      )}
       <div className="ml-auto flex shrink-0 items-center pl-2">
         {narrow ? (
           <>
-            <SaveButton />
-            <OverflowMenu />
+            {!inBattle && (isPhone ? <HistoryButtons /> : <SaveButton />)}
+            <OverflowMenu isPhone={isPhone} />
           </>
         ) : (
           <WideControls />
         )}
-        <span className="w-2" aria-hidden />
+        <span className="w-1.5" aria-hidden />
         <CinemaButton />
       </div>
       <ShortcutsDialog />

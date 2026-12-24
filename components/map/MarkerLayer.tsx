@@ -2,6 +2,7 @@
 
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { useMemo } from "react";
+import { selectInBattle, useBattleStore } from "@/store/battleStore";
 import { useMapStore } from "@/store/mapStore";
 import { useWarStore } from "@/store/warStore";
 import type { Faction, TroopMarker } from "@/types/war";
@@ -30,7 +31,9 @@ function Markers({ map }: { map: MapLibreMap }) {
   const troops = useMemo(() => withoutDeletedFactions(allTroops, factions), [allTroops, factions]);
   const stamps = useWarStore((s) => s.scene.stamps);
   const selection = useWarStore((s) => s.selection);
-  const interactive = useWarStore((s) => !s.cinema && s.playback.status !== "playing");
+  const inBattle = useBattleStore(selectInBattle);
+  const isIdle = useWarStore((s) => !s.cinema && s.playback.status !== "playing");
+  const interactive = isIdle && !inBattle;
   const isPainting = useWarStore((s) => s.isPainting);
 
   // A stroke in progress sweeps over markers as if they were not there.

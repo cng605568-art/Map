@@ -38,6 +38,8 @@ export const SATELLITE_ATTRIBUTION = "Imagery © Esri, Maxar, Earthstar Geograph
 export const COUNTRIES_URL = "/data/countries-50m.json";
 export const COUNTRIES_FALLBACK_URL =
   "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_admin_0_countries.geojson";
+/** People, economy and capital of every country, for Battle mode. */
+export const COUNTRY_STATS_URL = "/data/country-stats.json";
 export const DEMO_SCENARIO_URL = "/scenarios/europe-1939.json";
 
 export function countryFlag(code: string, label: string): Flag {

@@ -1,10 +1,9 @@
 "use client";
 
 import { ChevronDown, ChevronUp, Plus } from "lucide-react";
-import { useEffect, type MouseEvent } from "react";
+import type { MouseEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { IconButton } from "@/components/ui/IconButton";
-import { playback } from "@/lib/playbackEngine";
 import { useWarStore } from "@/store/warStore";
 import { KeyframeStrip } from "./KeyframeStrip";
 import { KeyframeTools } from "./KeyframeTools";
@@ -46,9 +45,6 @@ function CaptureButton() {
 export function TimelineDock() {
   const { narrow, collapsed, setCollapsed } = useDockLayout();
   const hasKeyframes = useWarStore((s) => s.keyframes.length > 0);
-
-  // Playback itself goes on without the dock, so cinema mode can hide it.
-  useEffect(() => playback.watch(), []);
 
   const inlineScrubber = collapsed && !narrow;
   return (

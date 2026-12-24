@@ -12,6 +12,14 @@ countries-50m.json
     so either side can be given it with one click.
   - Names are the everyday English ones.
 
+country-stats.json
+  For Battle mode: { id: [people in thousands, GDP in million USD, capital, longitude, latitude] }.
+  Source: the same Natural Earth files (population and GDP estimates) and its populated places.
+  Built by scripts/build-country-stats.mjs. Army sizes are worked out from the first two in
+  lib/battle/roster.ts; they are game figures, not real troop counts. Alaska and Hawaii fight with
+  the United States, the Canary Islands with Spain, Madeira and the Azores with Portugal, the
+  Galápagos with Ecuador, and Crimea with Ukraine, whose flag it carries on this map.
+
 ../scenarios/europe-1939.json
   A Frontline Studio project built from the file above by scripts/build-demo.mjs.
   The borders of 1939 and the fronts are hand-drawn approximations. Troop and casualty

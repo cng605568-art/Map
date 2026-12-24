@@ -3,12 +3,19 @@
 import type { ReactNode } from "react";
 import { Segmented } from "@/components/ui/Segmented";
 import { Switch } from "@/components/ui/Switch";
+import { type Graphics, useGraphics } from "@/lib/renderQuality";
 import { cx } from "@/lib/utils";
 import { useWarStore } from "@/store/warStore";
 import type { ProjectionMode } from "@/types/war";
 import { CommitField } from "./fields";
 import { useInspectorStore } from "./inspectorStore";
-import { Section } from "./layout";
+import { PropertyRow, Section } from "./layout";
+
+const GRAPHICS: readonly { value: Graphics; label: string; title: string }[] = [
+  { value: "auto", label: "Auto", title: "Sharp, and lighter when the map stutters" },
+  { value: "sharp", label: "Sharp", title: "Always full resolution" },
+  { value: "fast", label: "Fast", title: "Lower resolution, for slow devices" },
+];
 
 const PROJECTIONS: readonly { value: ProjectionMode; label: string }[] = [
   { value: "mercator", label: "Mercator" },
@@ -65,6 +72,23 @@ function RateField({
   );
 }
 
+/** Kept per device, not in the project. */
+export function GraphicsChoice() {
+  const graphics = useGraphics((s) => s.graphics);
+  const setGraphics = useGraphics((s) => s.setGraphics);
+  return (
+    <PropertyRow label="Graphics">
+      <Segmented
+        label="Graphics quality"
+        value={graphics}
+        options={GRAPHICS}
+        onChange={setGraphics}
+        className="w-full"
+      />
+    </PropertyRow>
+  );
+}
+
 export function SettingsPanel() {
   const settings = useWarStore((s) => s.settings);
   const setSettings = useWarStore((s) => s.setSettings);
@@ -101,6 +125,7 @@ export function SettingsPanel() {
             checked={settings.cinemaCredit}
             onChange={(cinemaCredit) => setSettings({ cinemaCredit })}
           />
+          <GraphicsChoice />
         </Group>
         <Group title="Casualties">
           <Switch

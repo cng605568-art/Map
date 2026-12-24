@@ -1,0 +1,334 @@
+/*
+ * Battle mode. The panel takes the inspector's column on a wide screen and becomes
+ * the lower part of the window on a phone (see mobile.css), never an overlay: the
+ * map is where countries are picked and where the war happens.
+ */
+.battle-panel {
+  display: flex;
+  width: 320px;
+  min-height: 0;
+  flex-direction: column;
+  border-left: 1px solid rgb(255 255 255 / 10%);
+  background: var(--color-chrome-900);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.battle-panel input {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.battle-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 14px 16px;
+}
+.battle-body > * {
+  flex-shrink: 0;
+}
+.battle-footer {
+  display: flex;
+  gap: 8px;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid rgb(255 255 255 / 10%);
+}
+.battle-error {
+  padding: 8px 10px;
+  border: 1px solid rgb(248 113 113 / 45%);
+  border-radius: var(--radius-control);
+  color: #fecaca;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* -------------------------------------------------------------- */
+/* Duel                                                            */
+/* -------------------------------------------------------------- */
+
+.duel {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.duel__versus {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border: 1px solid rgb(255 255 255 / 18%);
+  border-radius: 50%;
+  background: var(--color-chrome-900);
+  font-size: 13px;
+  font-weight: 700;
+  translate: -50% -50%;
+  pointer-events: none;
+}
+.duel-slot {
+  position: relative;
+  border: 1px solid rgb(255 255 255 / 12%);
+  border-top: 3px solid var(--side);
+  border-radius: var(--radius-control);
+  background: var(--color-chrome-850);
+}
+.duel-slot.is-active {
+  border-color: var(--side);
+  background: color-mix(in srgb, var(--side-fill) 16%, var(--color-chrome-850));
+}
+.duel-slot__main {
+  display: grid;
+  width: 100%;
+  justify-items: center;
+  gap: 4px;
+  padding: 18px 10px 12px;
+  text-align: center;
+}
+.duel-slot__flag {
+  width: 72px;
+  height: 48px;
+  margin-bottom: 4px;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 22%);
+}
+.duel-slot__flag--empty {
+  border: 1px dashed rgb(255 255 255 / 35%);
+  box-shadow: none;
+}
+.duel-slot__name {
+  display: -webkit-box;
+  overflow: hidden;
+  max-width: 100%;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.duel-slot__remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+}
+
+/* -------------------------------------------------------------- */
+/* Alliances                                                       */
+/* -------------------------------------------------------------- */
+
+.battle-side {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 8px 10px 10px;
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-left: 3px solid var(--side);
+  border-radius: var(--radius-control);
+  background: var(--color-chrome-850);
+}
+.battle-side.is-active {
+  border-color: var(--side);
+  background: color-mix(in srgb, var(--side-fill) 14%, var(--color-chrome-850));
+}
+.battle-side__chip {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--side);
+  border-radius: 50%;
+  background: transparent;
+}
+.battle-side__chip[aria-pressed="true"] {
+  background: var(--side);
+  box-shadow: inset 0 0 0 3px var(--color-chrome-900);
+}
+.battle-side__name {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+.battle-side__name:hover {
+  border-color: rgb(255 255 255 / 25%);
+}
+.battle-side__name:focus {
+  border-color: var(--accent);
+  outline: none;
+  background: var(--color-chrome-950);
+}
+.battle-side__empty {
+  text-align: left;
+  color: var(--color-chrome-300);
+  font-size: 13px;
+}
+.battle-chip {
+  display: inline-flex;
+  max-width: 180px;
+  height: 26px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 7px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: var(--radius-control);
+  background: var(--color-chrome-900);
+  font-size: 12px;
+}
+
+.battle-results {
+  position: absolute;
+  inset: 100% 0 auto;
+  z-index: 10;
+  margin-top: 4px;
+  padding: 4px 0;
+  border: 1px solid rgb(255 255 255 / 15%);
+  border-radius: var(--radius-control);
+  background: var(--color-chrome-850);
+  box-shadow: 0 10px 24px rgb(0 0 0 / 50%);
+}
+.battle-results__item {
+  display: flex;
+  height: 32px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.battle-results__item.is-active {
+  background: rgb(255 255 255 / 10%);
+  color: #fff;
+}
+
+/* -------------------------------------------------------------- */
+/* Shares                                                          */
+/* -------------------------------------------------------------- */
+
+.battle-bar {
+  display: flex;
+  gap: 2px;
+  height: 20px;
+  overflow: hidden;
+  border-radius: 3px;
+}
+.battle-bar > span {
+  display: grid;
+  flex: 0 1 0px;
+  min-width: 0;
+  place-items: center;
+  overflow: hidden;
+  background: var(--side-fill);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.battle-bar--slim {
+  gap: 0;
+  height: 8px;
+}
+
+/* -------------------------------------------------------------- */
+/* Report                                                          */
+/* -------------------------------------------------------------- */
+
+.battle-wait {
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+}
+.battle-log {
+  display: grid;
+  align-content: start;
+  gap: 1px;
+  min-width: 0;
+}
+.battle-log__line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 5px 0;
+  color: var(--color-chrome-300);
+  font-size: 13px;
+  line-height: 18px;
+  animation: battle-log-in 260ms ease-out;
+}
+/* What decides wars stands out from what merely happens in them. */
+.battle-log__line:is(
+    [data-kind="surrender"],
+    [data-kind="defeat"],
+    [data-kind="victory"],
+    [data-kind="capital"]
+  ) {
+  color: #fff;
+  font-weight: 600;
+}
+.battle-log__line time {
+  font-weight: 400;
+}
+@keyframes battle-log-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+.battle-player {
+  display: grid;
+  gap: 4px;
+  padding: 6px 8px calc(8px + env(safe-area-inset-bottom));
+  border-top: 1px solid rgb(255 255 255 / 10%);
+}
+.battle-winner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid var(--side);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--side-fill) 24%, var(--color-chrome-900));
+}
+.battle-winner__flag {
+  width: 72px;
+  height: 48px;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 25%);
+}
+.battle-winner__name {
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .battle-chip {
+    height: 36px;
+    font-size: 13px;
+  }
+  .battle-results__item {
+    height: 42px;
+  }
+  .battle-side__name {
+    height: 40px;
+  }
+  .battle-side__chip {
+    position: relative;
+    width: 22px;
+    height: 22px;
+  }
+  .battle-side__chip::after {
+    position: absolute;
+    inset: -11px;
+    content: "";
+  }
+}

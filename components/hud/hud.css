@@ -264,6 +264,67 @@
 }
 
 /* -------------------------------------------------------------- */
+/* Headline                                                        */
+/* -------------------------------------------------------------- */
+
+/* Sits above the imagery credit, and clear of the lower edge that players cover. */
+.hud-headline {
+  --u: clamp(min(0.5px, 100cqw / 700), min(100cqh / 1080, 100cqw / 1000), 2.5px);
+  position: absolute;
+  bottom: calc(var(--u) * 58);
+  left: 50%;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: round(var(--u) * 16, 1px);
+  width: max-content;
+  max-width: calc(100cqw - var(--u) * 80);
+  padding: round(var(--u) * 11, 1px) round(var(--u) * 24, 1px);
+  border: 1px solid rgb(255 255 255 / 25%);
+  border-radius: round(var(--u) * 5, 1px);
+  background: rgb(2 6 23 / 78%);
+  color: #fff;
+  font-size: calc(var(--u) * 34);
+  font-weight: 750;
+  font-stretch: 98%;
+  line-height: 1.2;
+  text-wrap: balance;
+  text-shadow: 0 2px 4px rgb(0 0 0 / 90%);
+  pointer-events: none;
+  translate: -50%;
+  animation: hud-headline-in 420ms var(--ease-panel);
+}
+.hud-headline[data-leaving] {
+  opacity: 0;
+  animation: hud-headline-out 260ms ease-in;
+}
+.hud-headline[data-painting] * {
+  pointer-events: none !important;
+}
+.hud-headline__flag {
+  flex: none;
+  width: round(var(--u) * 54, 1px);
+  height: round(var(--u) * 36, 1px);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 60%);
+}
+.hud-headline__flag > * {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+@keyframes hud-headline-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--u) * 22));
+  }
+}
+@keyframes hud-headline-out {
+  from {
+    opacity: 1;
+  }
+}
+
+/* -------------------------------------------------------------- */
 /* Picture in picture                                              */
 /* -------------------------------------------------------------- */
 

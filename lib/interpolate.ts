@@ -432,6 +432,7 @@ export function interpolateScene(
     troops: followFront(interpolateMarkers(a.troops, b.troops, t), a, b, t, territories),
     stamps: interpolateMarkers(a.stamps, b.stamps, t),
     pip: settled.pip,
+    headline: settled.headline,
   };
   const unchanged = (Object.keys(next) as (keyof Scene)[]).every((key) => next[key] === a[key]);
   return unchanged ? a : next;

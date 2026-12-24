@@ -20,7 +20,7 @@ const ALREADY_OWNED_SHARE = 0.002;
 /** Attempts to land a change while something else keeps editing the map. */
 const MAX_ATTEMPTS = 4;
 
-function searchCountries(countries: CountryCollection, query: string): CountryFeature[] {
+export function searchCountries(countries: CountryCollection, query: string): CountryFeature[] {
   const q = normalizeSearch(query);
   if (!q) return [];
   // Borrow the flag aliases, so "uk" and "burma" find a country here too.
@@ -31,9 +31,10 @@ function searchCountries(countries: CountryCollection, query: string): CountryFe
       const nameRank = rankName(normalizeSearch(name), q);
       const codeRank = iso2 === null ? undefined : byCode.get(iso2);
       if (nameRank === null && codeRank === undefined) return [];
-      return [{ country, rank: codeRank ?? 1000 + (nameRank ?? 0) }];
+      return [{ country, rank: codeRank ?? 1000 + (nameRank ?? 0), nameRank: nameRank ?? 1000 }];
     })
-    .sort((a, b) => a.rank - b.rank)
+    // Detached parts share their country's flag: "ukraine" is Ukraine before it is Crimea.
+    .sort((a, b) => a.rank - b.rank || a.nameRank - b.nameRank)
     .slice(0, MAX_RESULTS)
     .map((match) => match.country);
 }

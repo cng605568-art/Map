@@ -2,6 +2,8 @@
 
 A browser tool for making war maps. You paint territory onto satellite imagery, keep a casualty count, put troop numbers on the fronts, and save the state of the map as keyframes. Playing the keyframes back gives a time-lapse in which the fronts advance, the date runs and the counters roll. Cinema mode hides every control so you can screen-record the result.
 
+In Battle mode you do not paint at all: pick two countries, or build alliances, and watch the war play out by itself.
+
 Everything runs in the browser. There is no server, account or database. Your project is kept in the browser and can be saved to a file.
 
 ## Features
@@ -15,6 +17,8 @@ Everything runs in the browser. There is no server, account or database. Your pr
 - Troop counters that can be dragged and turned from -60 to 60 degrees, and eight kinds of battle stamp
 - Keyframe timeline with scrubbing, looping, 1x, 2x and 4x speed, and a duration for each transition
 - Undo and redo for up to 100 steps
+- Battle mode: two countries, or up to six alliances of any size, fight a war you watch and can edit afterwards
+- Works on phones and tablets by touch, upright or sideways
 - Autosave in the browser, and project files you can save, open or drop onto the window
 
 The first visit opens a demo, "Europe, 1939". Its troop and casualty numbers are illustrative, not sourced.
@@ -47,6 +51,25 @@ Both servers can be reached from other devices on your network, at the "Network"
 - **Production build:** run `npm run build`, then `npm start`, and open that address on the phone.
 - **Development server:** Next.js blocks other devices by default, and the page stays on "Loading the editor". Add your computer's address to `next.config.ts`, for example `allowedDevOrigins: ["192.168.1.20"]`, and restart `npm run dev`.
 
+## Battle mode
+
+Switch from Editor to Battle at the top. Your project waits in the editor meanwhile and is not touched.
+
+1. **Two countries** is a duel. **Alliances** has two to six sides with as many countries as you like. Tap countries on the map or search for them; Random draws a line-up of neighbours.
+2. **Armies: Real** sizes them by population and economy, so the favourite usually wins. **Even** gives every side the same army.
+3. Start the battle. You can pause, scrub, change the speed and read the war log beside the map. Every battle is different.
+4. At the end: **Rematch** fights it again, **Film it** plays it in cinema mode, and **Edit it** opens it in the editor as a normal project with keyframes.
+
+The army sizes, casualties and outcomes are a game, not a forecast.
+
+## On a phone
+
+Tools are along the bottom edge, with the setting you need most (brush size, stamp, search) in the row above the timeline. **Side** switches faction and **Options** opens the full inspector. Project files, the globe and other map settings are under the three dots at the top.
+
+One finger uses the tool in hand; two fingers move, zoom, turn and tilt the map. Cinema mode goes full screen where the browser allows it, and the screen stays awake while a time-lapse plays.
+
+If the map stutters, the resolution drops by itself when that helps. **Graphics** under the three dots or in "Map and playback" forces it: Sharp or Fast. The choice is kept per device.
+
 ## Tools and shortcuts
 
 On a Mac, use Command in place of Ctrl.
@@ -73,7 +96,7 @@ On a Mac, use Command in place of Ctrl.
 | Ctrl+O | Open a project file |
 | ? | Show the shortcuts |
 
-Double-click a faction to rename it. Shortcuts pause while you type or have a dialog open, except saving and opening a file. If you move around with Tab, Space presses the control in focus instead of playing.
+Double-click a faction to rename it. Shortcuts pause while you type or have a dialog open, except saving and opening a file. In Battle mode only the ones for playback, cinema mode and this list work. If you move around with Tab, Space presses the control in focus instead of playing.
 
 ## Making a time-lapse
 
@@ -119,21 +142,24 @@ The app is Next.js, React and TypeScript, with MapLibre GL for the map, Zustand 
 
 **Playback.** `lib/playbackEngine.ts` runs the clock and moves the camera, and `lib/interpolate.ts` works out dates, counters and markers in between. The fronts come from `lib/frontMorph.ts`: land that changes hands is overrun by a front that starts at the conqueror's border and arrives at the new one. Neighbours share exact border points throughout, so no gaps open between them. These in-between shapes are computed ahead of time in a second worker, so preparing them does not hold up painting.
 
+**Battles.** `lib/battle/` fights a war on a grid of about 11,000 cells in a worker of its own: pressure along the fronts, terrain, offensives, landings, encirclements, falling capitals and surrender. `director.ts` turns that into ordinary keyframes, with exact borders cut from the country shapes, a camera that follows the news, counters, stamps and headlines. From there on it is a project like any other, so playback, HUD and cinema mode need to know nothing about it. The same seed gives the same war.
+
 **Where things are**
 
 | Path | Contents |
 | --- | --- |
 | `app/` | Page, layout, error page, icon, fonts |
 | `components/editor/` | Top bar, tools, inspector, dialogs |
+| `components/battle/` | Battle mode: line-up, war log, result |
 | `components/map/` | Map, brush, country tool, markers |
 | `components/hud/` | Casualties, date, picture, clouds |
 | `components/timeline/` | Keyframe dock |
 | `components/ui/` | Shared controls |
 | `lib/`, `workers/` | Geometry, playback, project files, autosave |
 | `store/`, `types/` | State and domain types |
-| `public/data/`, `public/scenarios/` | Country shapes and the demo |
+| `public/data/`, `public/scenarios/` | Country shapes, country figures and the demo |
 | `tests/` | Unit tests |
-| `scripts/` | Rebuild the country shapes and the demo |
+| `scripts/` | Rebuild the country shapes, the country figures and the demo |
 
 ## Deploying
 
@@ -149,6 +175,7 @@ Later pushes to the main branch deploy automatically. Any host that can run `npm
 
 - **Satellite imagery:** Esri World Imagery (Esri, Maxar, Earthstar Geographics and others). Attribution is required. The credit stays on screen in cinema mode by default; if you switch it off, credit the imagery in the video or its description. Check Esri's terms before using it in commercial work or monetised videos.
 - **Country shapes:** Natural Earth, public domain. They show de facto borders of the present day, which may differ from official claims and from historical borders. `scripts/build-countries.mjs` rebuilds the file.
+- **Country figures:** population, GDP and capitals from Natural Earth, public domain. `public/data/README.txt` explains how army sizes come from them.
 - **Flags:** flagcdn.com, loaded as needed.
 - **Typeface:** Archivo, SIL Open Font License. The licence is in `app/fonts/Archivo-LICENSE.txt`.
 - **Share image** (`app/opengraph-image.jpg`): made with NASA Blue Marble imagery, public domain.

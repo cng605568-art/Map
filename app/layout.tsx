@@ -33,6 +33,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   // The map runs under a notch in cinema mode; globals.css keeps the controls clear of it.
   viewportFit: "cover",
+  // Lifts the panels at the lower edge above an on-screen keyboard instead of hiding them.
+  interactiveWidget: "resizes-content",
   colorScheme: "dark",
   themeColor: "#07090c",
 };

@@ -3,9 +3,12 @@
 import { Minimize2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useWarStore } from "@/store/warStore";
+import { onPhoneScreenLeft, restorePhoneScreen } from "./cinemaScreen";
 import "./topbar.css";
 
 const BUTTON_IDLE_MS = 1500;
+/** A finger has to travel to the corner first. */
+const BUTTON_IDLE_TOUCH_MS = 3000;
 const CURSOR_IDLE_MS = 2000;
 /** The corner where the "Cinema mode" button was: the first place people look. */
 const CORNER = { width: 96, height: 56 };
@@ -31,10 +34,10 @@ function ExitButton() {
     // to leave and come back, or every recording would open with this button.
     let hasLeft = false;
 
-    const reveal = () => {
+    const reveal = (idleMs: number) => {
       setVisible(true);
       window.clearTimeout(buttonTimer);
-      buttonTimer = window.setTimeout(() => setVisible(false), BUTTON_IDLE_MS);
+      buttonTimer = window.setTimeout(() => setVisible(false), idleMs);
     };
     const wakeCursor = () => {
       delete root.dataset.cursorIdle;
@@ -54,7 +57,7 @@ function ExitButton() {
       // Browsers also send moves when the layout shifts under a resting pointer.
       if (!moved && !first) return;
       wakeCursor();
-      if (moved && hasLeft && isWithin(CORNER, x, y)) reveal();
+      if (moved && hasLeft && isWithin(CORNER, x, y)) reveal(BUTTON_IDLE_MS);
     };
     const onDown = (event: PointerEvent) => {
       press = event.pointerType === "touch" ? { x: event.clientX, y: event.clientY } : null;
@@ -63,7 +66,7 @@ function ExitButton() {
     // Only a tap: panning or painting by touch should stay clean on video.
     const onUp = (event: PointerEvent) => {
       if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) < TAP_SLOP_PX) {
-        reveal();
+        reveal(BUTTON_IDLE_TOUCH_MS);
       }
       press = null;
     };
@@ -100,5 +103,15 @@ function ExitButton() {
 /** Way out of cinema mode for people without the H key to hand. Renders nothing otherwise. */
 export function CinemaControls() {
   const cinema = useWarStore((s) => s.cinema);
+
+  useEffect(() => {
+    if (!cinema) return;
+    const stop = onPhoneScreenLeft(() => useWarStore.getState().setCinema(false));
+    return () => {
+      stop();
+      restorePhoneScreen();
+    };
+  }, [cinema]);
+
   return cinema ? <ExitButton /> : null;
 }

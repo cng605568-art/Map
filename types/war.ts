@@ -89,6 +89,12 @@ export interface PipMedia {
   caption: string;
 }
 
+/** A line of news across the bottom of the picture. */
+export interface Headline {
+  text: string;
+  flag: Flag | null;
+}
+
 export interface Scene {
   /** Free text. When it parses as a date it is rolled day by day in playback. */
   date: string;
@@ -99,6 +105,7 @@ export interface Scene {
   troops: TroopMarker[];
   stamps: BattleStamp[];
   pip: PipMedia | null;
+  headline?: Headline | null;
 }
 
 export interface CameraPose {

@@ -5,6 +5,7 @@ import {
   useEditorUi,
 } from "@/components/editor/projectActions";
 import { playback } from "@/lib/playbackEngine";
+import { selectInBattle, useBattleStore } from "@/store/battleStore";
 import { useWarStore } from "@/store/warStore";
 import type { ToolId } from "@/types/war";
 
@@ -80,6 +81,10 @@ function keyframeStepOf(event: KeyboardEvent): -1 | 1 | null {
   return null;
 }
 
+function isInBattle(): boolean {
+  return selectInBattle(useBattleStore.getState());
+}
+
 function nudgeRadius(direction: -1 | 1, large: boolean): void {
   const { brush, setBrush } = useWarStore.getState();
   const step = large ? RADIUS_STEP_LARGE_KM : RADIUS_STEP_KM;
@@ -112,6 +117,12 @@ function handleFileCommand(event: KeyboardEvent): boolean {
   const letter = event.shiftKey ? null : letterOf(event);
   if (letter !== "s" && letter !== "o") return false;
   if (event.repeat) return true;
+  if (isInBattle()) {
+    useWarStore
+      .getState()
+      .toast("info", "Go back to the editor to open and save projects. Edit it keeps a battle.");
+    return true;
+  }
   if (letter === "s") {
     // Leaving the field commits what was typed, so the file has it.
     const field = document.activeElement;
@@ -127,6 +138,7 @@ function handleFileCommand(event: KeyboardEvent): boolean {
 /** Returns true when the key was ours. */
 function handleHistoryCommand(event: KeyboardEvent): boolean {
   const { undo, redo } = useWarStore.getState();
+  if (isInBattle()) return false;
   const letter = letterOf(event);
   if (letter === "z" && !event.shiftKey) undo();
   else if (letter === "z" || letter === "y") redo();
@@ -151,14 +163,6 @@ function handleKey(event: KeyboardEvent): boolean {
   }
   if (inPopover(event.target)) return false;
 
-  if (event.code === "BracketLeft" || event.key === "[") {
-    nudgeRadius(-1, event.shiftKey);
-    return true;
-  }
-  if (event.code === "BracketRight" || event.key === "]") {
-    nudgeRadius(1, event.shiftKey);
-    return true;
-  }
   if (event.key === "?") {
     if (state.cinema) return false;
     useEditorUi.getState().show({ type: "shortcuts" });
@@ -168,6 +172,21 @@ function handleKey(event: KeyboardEvent): boolean {
   if (step !== null) {
     if (step === -1) playback.previous();
     else playback.next();
+    return true;
+  }
+  if (!event.repeat && !event.shiftKey && letterOf(event) === "h") {
+    state.setCinema(!state.cinema);
+    return true;
+  }
+  // The rest edits, and a battle is only watched.
+  if (isInBattle()) return false;
+
+  if (event.code === "BracketLeft" || event.key === "[") {
+    nudgeRadius(-1, event.shiftKey);
+    return true;
+  }
+  if (event.code === "BracketRight" || event.key === "]") {
+    nudgeRadius(1, event.shiftKey);
     return true;
   }
 
@@ -188,7 +207,6 @@ function handleKey(event: KeyboardEvent): boolean {
   if (tool) state.setTool(tool);
   else if (letter === "e") toggleErase();
   else if (letter === "k") captureKeyframe();
-  else if (letter === "h") state.setCinema(!state.cinema);
   else return false;
   return true;
 }
