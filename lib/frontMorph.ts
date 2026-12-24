@@ -1,10 +1,27 @@
 import type { Position } from "geojson";
+import type { AdvanceFilm } from "@/lib/conquest/types";
 import type { Territory, TerritoryMap } from "@/types/war";
 import { ownerBehind, RegionCutter, type Cut, type RegionCut } from "./morph/cut";
+import { filmTransition } from "./morph/film";
 import { buildOverlay, VertexPool, type Overlay, type OverlayLayer } from "./morph/overlay";
 import { findRegions, type Region, type Regions } from "./morph/regions";
 import { RingBuilder } from "./morph/rings";
 import { buildTimelines, type Timeline } from "./morph/timeline";
+
+export interface Transition {
+  states: TerritoryMap[];
+  /** The same as a film, for drawing every moment in between. Null when nothing moves. */
+  film: AdvanceFilm | null;
+}
+
+/** Just the states of `animateTransition`. */
+export function computeTransition(
+  from: TerritoryMap,
+  to: TerritoryMap,
+  steps: number,
+): TerritoryMap[] {
+  return animateTransition(from, to, steps).states;
+}
 
 /**
  * In-between territory states for time-lapse playback: `steps` states, exclusive of both ends,
@@ -14,13 +31,13 @@ import { buildTimelines, type Timeline } from "./morph/timeline";
  * border to the new one. States never overlap, share exact vertices along every border, and hand
  * back the very same object for factions that do not change. Never throws.
  */
-export function computeTransition(
+export function animateTransition(
   from: TerritoryMap,
   to: TerritoryMap,
   steps: number,
-): TerritoryMap[] {
+): Transition {
   const count = Number.isFinite(steps) ? Math.max(0, Math.floor(steps)) : 0;
-  if (count === 0) return [];
+  if (count === 0) return { states: [], film: null };
   const ids = [...new Set([...Object.keys(from), ...Object.keys(to)])];
   try {
     const still: TerritoryMap = {};
@@ -32,14 +49,17 @@ export function computeTransition(
         still[id] = from[id] ?? null;
       } else moving.push(id);
     }
-    if (moving.length === 0) return Array.from({ length: count }, () => still);
+    if (moving.length === 0) {
+      return { states: Array.from({ length: count }, () => still), film: null };
+    }
     return advance(from, to, count, still, moving);
   } catch {
     // Malformed input: cut halfway rather than break playback.
-    return Array.from({ length: count }, (_, k) => {
+    const states = Array.from({ length: count }, (_, k) => {
       const source = (k + 1) / (count + 1) < 0.5 ? from : to;
       return Object.fromEntries(ids.map((id) => [id, source[id] ?? null]));
     });
+    return { states, film: null };
   }
 }
 
@@ -137,7 +157,7 @@ function advance(
   count: number,
   still: TerritoryMap,
   moving: string[],
-): TerritoryMap[] {
+): Transition {
   const layers: OverlayLayer[] = [];
   const splits = moving.map((id, faction) => {
     const split = splitPolygons(
@@ -168,7 +188,7 @@ function advance(
     changed.add(overlay.cycleTo[c]!);
   }
   const composer = new Composer(overlay, regions, cuts, moving.length);
-  return Array.from({ length: count }, (_, k) => {
+  const states = Array.from({ length: count }, (_, k) => {
     const state = { ...still };
     const pieces = composer.compose(k);
     moving.forEach((id, faction) => {
@@ -182,6 +202,17 @@ function advance(
     });
     return state;
   });
+  const untouched = splits.map((split) => split.untouched);
+  return { states, film: tryFilm(overlay, regions, timelines, moving, untouched, still) };
+}
+
+/** Borders too broken for a film still have their states. */
+function tryFilm(...args: Parameters<typeof filmTransition>): AdvanceFilm | null {
+  try {
+    return filmTransition(...args);
+  } catch {
+    return null;
+  }
 }
 
 function borderLines(territory: NonNullable<Territory>): [Position, Position][] {

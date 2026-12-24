@@ -29,6 +29,7 @@ interface MarkerFrameProps {
   /** Furthest turn either way: 60 for counters, 180 for stamps. */
   rotationLimit: number;
   scale: number;
+  opacity?: number;
   /** Accessible name, e.g. "Troop counter, 249,578". */
   label: string;
   popoverLabel: string;
@@ -59,6 +60,7 @@ export function MarkerFrame({
   rotation,
   rotationLimit,
   scale,
+  opacity,
   label,
   popoverLabel,
   selected,
@@ -73,12 +75,15 @@ export function MarkerFrame({
   const drag = useMarkerDrag(map, marker, { type, id }, interactive);
   const body = useRef<HTMLButtonElement>(null);
   const turn = useRef<Turn | null>(null);
+  const isFading = opacity !== undefined;
   const [turnEdit] = useState(createLiveEdit);
   const [turning, setTurning] = useState(false);
 
   useLayoutEffect(() => {
-    if (isFresh(id)) body.current?.setAttribute("data-fresh", "");
-  }, [id, isFresh]);
+    // Counters of a battle fade in by themselves.
+    const fadesIn = type === "troop" && isFading;
+    if (isFresh(id) && !fadesIn) body.current?.setAttribute("data-fresh", "");
+  }, [id, isFresh, type, isFading]);
 
   const close = useCallback(() => {
     const focused = document.activeElement;
@@ -135,7 +140,7 @@ export function MarkerFrame({
           className={cx("marker-rotor", `marker-${type}`)}
           data-selected={open || undefined}
           data-dragging={drag.dragging || undefined}
-          style={{ "--marker-scale": scale, rotate: `${rotation}deg` } as CSSProperties}
+          style={{ "--marker-scale": scale, rotate: `${rotation}deg`, opacity } as CSSProperties}
         >
           <button
             ref={body}

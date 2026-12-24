@@ -14,11 +14,39 @@ import { groupPolygons, toTerritory } from "@/lib/geo/region";
 import { readPolygons, sameRegion } from "@/lib/geo/transfer";
 import type { FactionId, Territory, TerritoryMap } from "@/types/war";
 import { traceContours } from "./contour";
+import { grainAt } from "@/lib/conquest/grain";
 import type { Grid } from "./grid";
 import type { BattleSideInput } from "./types";
 
 /** Land pieces below this many cells are crumbs left between a cell front and a real border. */
 const CRUMB_CELLS = 2.5;
+
+/** How far what is taken reaches into land the side already had, in squares. */
+const OVERLAP = 4;
+/** Longest stretch of a front without a point of its own, in squares. */
+const DETAIL = 0.4;
+
+/** Gives an outline the irregularities the front was drawn with while it moved. */
+function roughened(
+  ring: readonly [number, number][],
+  left: number,
+  top: number,
+): [number, number][] {
+  const out: [number, number][] = [];
+  for (let i = 1; i < ring.length; i += 1) {
+    const [ax, ay] = ring[i - 1]!;
+    const [bx, by] = ring[i]!;
+    const pieces = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / DETAIL));
+    for (let n = 0; n < pieces; n += 1) {
+      const x = left + ax + ((bx - ax) * n) / pieces;
+      const y = top + ay + ((by - ay) * n) / pieces;
+      const [dx, dy] = grainAt(x, y);
+      out.push([x - dx, y - dy]);
+    }
+  }
+  out.push(out[0]!);
+  return out;
+}
 
 function regionOf(polygons: Position[][][]): Region {
   return repairRegion(readPolygons({ type: "MultiPolygon", coordinates: polygons }));
@@ -125,7 +153,7 @@ export class BorderKeeper {
       bottom = Math.max(bottom, row[c]!);
     }
     if (taken.length === 0) return EMPTY_REGION;
-    const margin = 4;
+    const margin = OVERLAP + 3;
     left -= margin;
     top -= margin;
     const w = right + margin + 1 - left;
@@ -133,8 +161,8 @@ export class BorderKeeper {
     const mask = new Uint8Array(w * h);
     for (const c of taken) mask[(row[c]! - top) * w + (column[c]! - left)] = 1;
     for (const c of taken) {
-      for (let dy = -2; dy <= 2; dy += 1) {
-        for (let dx = -2; dx <= 2; dx += 1) {
+      for (let dy = -OVERLAP; dy <= OVERLAP; dy += 1) {
+        for (let dx = -OVERLAP; dx <= OVERLAP; dx += 1) {
           const x = column[c]! + dx;
           const y = row[c]! + dy;
           const i = (y - top) * w + (x - left);
@@ -146,7 +174,7 @@ export class BorderKeeper {
       }
     }
     const polygons = traceContours(mask, w, h).map((polygon) =>
-      polygon.map((ring) => ring.map(([x, y]) => grid.fromSquares(left + x, top + y))),
+      polygon.map((ring) => roughened(ring, left, top).map(([x, y]) => grid.fromSquares(x, y))),
     );
     return regionOf(polygons.flatMap((polygon) => wrapPolygon(polygon)));
   }
@@ -172,7 +200,10 @@ export class BorderKeeper {
   private isIslet(outer: Ring): boolean {
     return this.islets.some(
       ({ at: [x, y] }) =>
-        x >= outer.minX && x <= outer.maxX && y >= outer.minY && y <= outer.maxY &&
+        x >= outer.minX &&
+        x <= outer.maxX &&
+        y >= outer.minY &&
+        y <= outer.maxY &&
         regionContains([outer], x, y),
     );
   }

@@ -21,7 +21,8 @@ function sameStamp(a: BattleStamp, b: BattleStamp): boolean {
       a.position[0] === b.position[0] &&
       a.position[1] === b.position[1] &&
       a.rotation === b.rotation &&
-      a.scale === b.scale)
+      a.scale === b.scale &&
+      a.opacity === b.opacity)
   );
 }
 
@@ -39,6 +40,7 @@ export const StampMarkerView = memo(
         rotation={stamp.rotation}
         rotationLimit={180}
         scale={stamp.scale}
+        opacity={stamp.opacity}
         label={`Battle stamp, ${label.toLowerCase()}`}
         popoverLabel="Battle stamp"
         selected={selected}

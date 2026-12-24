@@ -1,4 +1,5 @@
 import type { MultiPolygon, Polygon, Position } from "geojson";
+import { keepFilm } from "@/lib/conquest/films";
 import { type EnginePort, type OpenPort, openInlinePort, openWorkerPort } from "@/lib/geo/port";
 import type { BasePatch, EngineReply, PackedStates } from "@/lib/geo/protocol";
 import {
@@ -480,7 +481,14 @@ class EngineClient implements GeoClient {
       return;
     }
     decodeStates(reply, transition).then(
-      (states) => (this.disposed ? transition.reject(shutDown()) : transition.resolve(states)),
+      (states) => {
+        if (this.disposed) {
+          transition.reject(shutDown());
+          return;
+        }
+        if (reply.film) keepFilm(states, reply.film);
+        transition.resolve(states);
+      },
       transition.reject,
     );
   }

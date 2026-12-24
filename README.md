@@ -140,9 +140,11 @@ The app is Next.js, React and TypeScript, with MapLibre GL for the map, Zustand 
 - `lib/geoClient.ts` is the only way in. It batches pointer positions, moves geometry to the worker as buffers and returns just the factions that changed.
 - `lib/geoOperations.ts` has the same operations in Turf, used for one-off work and as a fallback.
 
-**Playback.** `lib/playbackEngine.ts` runs the clock and moves the camera, and `lib/interpolate.ts` works out dates, counters and markers in between. The fronts come from `lib/frontMorph.ts`: land that changes hands is overrun by a front that starts at the conqueror's border and arrives at the new one. Neighbours share exact border points throughout, so no gaps open between them. These in-between shapes are computed ahead of time in a second worker, so preparing them does not hold up painting.
+**Playback.** `lib/playbackEngine.ts` runs the clock and moves the camera, and `lib/interpolate.ts` works out dates, counters and markers in between. The fronts come from `lib/frontMorph.ts`: land that changes hands is overrun by a front that starts at the conqueror's border and arrives at the new one. Neighbours share exact border points throughout, so no gaps open between them. This is computed ahead of time in a second worker, so preparing it does not hold up painting.
 
-**Battles.** `lib/battle/` fights a war on a grid of about 11,000 cells in a worker of its own: pressure along the fronts, terrain, offensives, landings, encirclements, falling capitals and surrender. `director.ts` turns that into ordinary keyframes, with exact borders cut from the country shapes, a camera that follows the news, counters, stamps and headlines. From there on it is a project like any other, so playback, HUD and cinema mode need to know nothing about it. The same seed gives the same war.
+**Moving fronts.** Shapes are not redrawn step by step while a front moves. `components/map/tools/conquestLayer.ts` gets the land once, as triangles, plus the time at which the front reaches each place, and the graphics card works out on every frame which side of the front each pixel is on. So a front moves as smoothly as the screen can show it. The same layer draws the lines and the glow, lights up land that was taken a moment ago, and adds the small irregularities of a real front. `lib/conquest/` has the data behind it. The ordinary map layers are for editing: they are hidden while a film runs and take over again when somebody paints.
+
+**Battles.** `lib/battle/` fights a war on a grid of about 11,000 cells in a worker of its own: pressure along the fronts, terrain, offensives, landings, encirclements, falling capitals and surrender. `director.ts` turns that into ordinary keyframes, with exact borders cut from the country shapes, a camera that follows the news, counters, stamps and headlines, so the result can be edited like any other project. While it is watched, the moving fronts come straight from the simulation (`film.ts`), which knows when every square of land fell, and counters follow their front (`tracks.ts`). The same seed gives the same war.
 
 **Where things are**
 
@@ -155,7 +157,7 @@ The app is Next.js, React and TypeScript, with MapLibre GL for the map, Zustand 
 | `components/hud/` | Casualties, date, picture, clouds |
 | `components/timeline/` | Keyframe dock |
 | `components/ui/` | Shared controls |
-| `lib/`, `workers/` | Geometry, playback, project files, autosave |
+| `lib/`, `workers/` | Geometry, playback, battles, project files, autosave |
 | `store/`, `types/` | State and domain types |
 | `public/data/`, `public/scenarios/` | Country shapes, country figures and the demo |
 | `tests/` | Unit tests |

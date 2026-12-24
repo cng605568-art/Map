@@ -1,3 +1,4 @@
+import type { AdvanceFilm } from "@/lib/conquest/types";
 import type { FactionId, StrokeOptions } from "@/types/war";
 import type { PackedPolygons } from "./transfer";
 
@@ -48,5 +49,6 @@ export type EngineReply =
       job: number;
       shapes: PackedPolygons[];
       states: Record<FactionId, MorphShape>[];
+      film: AdvanceFilm | null;
     }
   | { type: "failed"; job: number; message: string };

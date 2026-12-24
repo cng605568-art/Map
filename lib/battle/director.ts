@@ -10,8 +10,11 @@ import type {
   Scene,
   StampKind,
   TerritoryMap,
+  TroopMarker,
 } from "@/types/war";
+import type { WarFilm } from "@/lib/conquest/types";
 import { BorderKeeper } from "./borders";
+import { filmLand } from "./film";
 import { Grid } from "./grid";
 import {
   type Axis,
@@ -26,6 +29,7 @@ import {
 import { createRandom } from "./random";
 import { type Theatre, planShots, toPose } from "./shots";
 import type { BattleCountry, BattleRequest, BattleResult, LogEntry, WarEventKind } from "./types";
+import { type Staged, TrackMaker } from "./tracks";
 import { type War, type WarEvent, type WarSnapshot, WarSimulation } from "./war";
 
 /** Rough length of one move of the fronts on screen. */
@@ -399,6 +403,7 @@ class Director {
     let axisCount = 0;
     let territories: TerritoryMap = borders.territories();
 
+    const stages: Staged[] = [];
     const headlines = this.writeHeadlines(theatres);
     const keyframes = moments.map((_, k): Keyframe => {
       const snapshot = this.snapshotAt(k);
@@ -409,7 +414,7 @@ class Director {
       const { shot } = theatres[k]!;
       const layout = new Layout(shot, frame, sides.length);
       const contacts = contactsAt[k]!;
-      const troops = [];
+      const troops: TroopMarker[] = [];
       if (k < last) {
         axes = chooseAxes(contacts, axes, layout, middleOf(grid, changesAt[k]!), limit, () => {
           axisCount += 1;
@@ -424,6 +429,8 @@ class Director {
           troops.push(...placeArmies(seats, sides, snapshot, grid, layout));
         }
       }
+      const stamps = k < last ? this.stampsAt(k, layout, contacts, axes) : [];
+      stages.push({ axes: k < last ? axes : [], troops, stamps, shot });
       return {
         id: `battle-${k}`,
         scene: {
@@ -435,7 +442,7 @@ class Director {
           ),
           allies: this.alliesAt(snapshot),
           troops,
-          stamps: k < last ? this.stampsAt(k, layout, contacts, axes) : [],
+          stamps,
           headline: headlines[k] ?? null,
         } satisfies Scene,
         camera: toPose(shot, grid),
@@ -443,10 +450,22 @@ class Director {
       };
     });
 
+    const ticks = moments.map((_, k) => this.snapshotAt(k).tick);
+    const tracks = new TrackMaker(grid, war, ticks, stages, frame, sides.length);
+    const film: WarFilm = {
+      ...filmLand(grid, war, sides),
+      seconds: (transitionMs * last) / 1000,
+      ticks,
+      shots: theatres.map(({ shot }) => [shot.x + grid.west / 360 + 0.5, shot.y, shot.zoom]),
+      troops: tracks.troops(),
+      stamps: tracks.stamps(),
+    };
+
     return {
       factions: this.factions(),
       scene: keyframes[0]!.scene,
       keyframes,
+      film,
       log: this.writeLog(),
       outcome: {
         winnerId: sides[war.winner]!.id,

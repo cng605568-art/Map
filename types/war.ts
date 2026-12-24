@@ -61,6 +61,8 @@ export interface TroopMarker {
   rotation: number;
   /** 0.5..2.5 */
   scale: number;
+  /** Only while a battle is shown: 0..1 as it comes and goes. */
+  opacity?: number;
 }
 
 export type StampKind =
@@ -81,6 +83,8 @@ export interface BattleStamp {
   rotation: number;
   /** 0.5..2.5 */
   scale: number;
+  /** Only while a battle is shown: 0..1 as it comes and goes. */
+  opacity?: number;
 }
 
 export interface PipMedia {

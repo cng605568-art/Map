@@ -41,6 +41,7 @@ function sameTroop(a: TroopMarker, b: TroopMarker): boolean {
       a.value === b.value &&
       a.rotation === b.rotation &&
       a.scale === b.scale &&
+      a.opacity === b.opacity &&
       a.factionId === b.factionId)
   );
 }
@@ -57,6 +58,7 @@ export const TroopMarkerView = memo(
         rotation={troop.rotation}
         rotationLimit={MARKER_ROTATION_LIMIT}
         scale={troop.scale}
+        opacity={troop.opacity}
         label={`Troop counter, ${text}`}
         popoverLabel="Troop counter"
         selected={selected}

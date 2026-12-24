@@ -93,7 +93,7 @@ export class Layout {
     if (px < panel.width + margin / 2 && py < panel.height + margin / 2) return false;
     if (px > width - 380 * unit && py < 110 * unit + margin / 2) return false;
     // The headline runs along the bottom.
-    return !(py > height - 118 * unit && Math.abs(px - width / 2) < 420 * unit);
+    return !(py > height - 136 * unit && Math.abs(px - width / 2) < 420 * unit);
   }
 
   isFree(spots: readonly Spot[]): boolean {

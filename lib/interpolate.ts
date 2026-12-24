@@ -419,6 +419,8 @@ export function interpolateScene(
   b: Scene,
   t: number,
   territories: TerritoryMap,
+  /** How far the fronts are, for whatever moves along with them. */
+  pace = t,
 ): Scene {
   if (t <= 0 && territories === a.territories) return a;
   if (t >= 1 && territories === b.territories) return b;
@@ -429,7 +431,7 @@ export function interpolateScene(
     territories,
     casualties: interpolateCasualties(a.casualties, b.casualties, t),
     allies: settled.allies,
-    troops: followFront(interpolateMarkers(a.troops, b.troops, t), a, b, t, territories),
+    troops: followFront(interpolateMarkers(a.troops, b.troops, pace), a, b, t, territories),
     stamps: interpolateMarkers(a.stamps, b.stamps, t),
     pip: settled.pip,
     headline: settled.headline,

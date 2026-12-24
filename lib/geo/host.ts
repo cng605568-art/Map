@@ -1,5 +1,6 @@
 import type { Position } from "geojson";
-import { computeTransition } from "@/lib/frontMorph";
+import { filmBuffers } from "@/lib/conquest/films";
+import { animateTransition } from "@/lib/frontMorph";
 import type { Territory, TerritoryMap } from "@/types/war";
 import { type EngineUpdate, PaintEngine, repairRegion } from "./engine";
 import type { EngineReply, EngineRequest, MorphShape } from "./protocol";
@@ -101,7 +102,8 @@ function transition(request: Extract<EngineRequest, { type: "transition" }>, pos
 
   const packed: PackedPolygons[] = [];
   const known = new Map<NonNullable<Territory>, number>();
-  const states = computeTransition(from, to, request.steps).map((state) => {
+  const { states: between, film } = animateTransition(from, to, request.steps);
+  const states = between.map((state) => {
     const out: Record<string, MorphShape> = {};
     for (const [id, territory] of Object.entries(state)) {
       if (!territory) out[id] = null;
@@ -118,5 +120,8 @@ function transition(request: Extract<EngineRequest, { type: "transition" }>, pos
     }
     return out;
   });
-  post({ type: "transition", job: request.job, shapes: packed, states }, packed.flatMap(buffersOf));
+  post({ type: "transition", job: request.job, shapes: packed, states, film }, [
+    ...packed.flatMap(buffersOf),
+    ...(film ? filmBuffers(film) : []),
+  ]);
 }

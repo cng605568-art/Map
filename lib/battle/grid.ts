@@ -83,8 +83,9 @@ export class Grid {
   readonly cell: number;
   readonly width: number;
   readonly height: number;
-  private readonly x0: number;
-  private readonly y0: number;
+  /** North-west corner, x counted from `west`. */
+  readonly x0: number;
+  readonly y0: number;
   /** Cell number at a grid square, or -1. */
   readonly index: Int32Array;
   /** Grid square of each cell. */
@@ -269,6 +270,14 @@ export class Grid {
   toMapPoint(x: number, y: number): LngLat {
     const [lng, lat] = this.toLngLat(x, y);
     return [((((lng + 180) % 360) + 360) % 360) - 180, lat];
+  }
+
+  /** From degrees to squares, counted from the north-west corner. */
+  toSquares([lng, lat]: LngLat): [column: number, row: number] {
+    return [
+      (this.worldX(lng) - this.x0) / this.cell,
+      (mercatorY(lat) - this.y0) / this.cell,
+    ];
   }
 
   /** From a corner of the grid, counted in squares, to degrees. */

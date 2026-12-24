@@ -4,6 +4,7 @@ import { closeBattleWorker, requestBattle } from "@/lib/battle/client";
 import type { BattleLength, BattleMode, BattleResult } from "@/lib/battle/types";
 import { holdAutosave, releaseAutosave } from "@/lib/autosave";
 import { COUNTRY_STATS_URL, EMPTY_SCENE, countryFlag } from "@/lib/constants";
+import { conquestStage } from "@/lib/conquest/stage";
 import { getGeoClient } from "@/lib/geoClient";
 import { formatSceneDate } from "@/lib/interpolate";
 import { morphStatus, playback } from "@/lib/playbackEngine";
@@ -131,13 +132,16 @@ export function keepBattle(): void {
   const { sides } = useBattleStore.getState();
   const { tool } = backstage.project;
   backstage = null;
-  const { keyframes, factions } = useWarStore.getState();
+  const { keyframes, factions, scene, activeKeyframeId } = useWarStore.getState();
+  const open = keyframes.find((keyframe) => keyframe.id === activeKeyframeId);
   useBattleStore.setState({ phase: "off", result: null, error: null });
   releaseAutosave();
   useWarStore.setState({
     projectName: sides.map(nameOf).join(" vs "),
     // A fresh array, so that autosave sees a change now that it is listening again.
     keyframes: [...keyframes],
+    // The film had its own idea of where the markers stand. The keyframe is what gets edited.
+    scene: open?.scene ?? scene,
     factions: [...factions],
     tool,
     past: [],
@@ -516,6 +520,8 @@ function measureFrame(): { width: number; height: number } {
 }
 
 async function frontsReady(isCurrent: () => boolean): Promise<void> {
+  // The film is ready as it is. Only without a layer to draw it are shapes worked out.
+  if (conquestStage.getState().isReady) return;
   const until = performance.now() + PREPARE_LIMIT_MS;
   while (isCurrent() && performance.now() < until) {
     const { ready, total } = morphStatus.getState();
@@ -570,7 +576,7 @@ export async function startBattle(): Promise<void> {
 }
 
 /** Puts a battle in the store like any other project, open at one of its keyframes. */
-function stageBattle({ factions, keyframes }: BattleResult, index: number): void {
+function stageBattle({ factions, keyframes, film }: BattleResult, index: number): void {
   const keyframe = keyframes[index];
   if (!keyframe) return;
   const { settings, playback: transport } = useWarStore.getState();
@@ -585,6 +591,7 @@ function stageBattle({ factions, keyframes }: BattleResult, index: number): void
     past: [],
     future: [],
   });
+  playback.setFilm(film);
   playback.open(keyframe.id);
 }
 

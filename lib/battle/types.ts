@@ -1,4 +1,5 @@
 import type { MultiPolygon, Polygon } from "geojson";
+import type { WarFilm } from "@/lib/conquest/types";
 import type { Faction, Flag, Keyframe, LngLat, Scene } from "@/types/war";
 
 /** "duel" is one country against another, "alliance" any number on each side. */
@@ -75,6 +76,8 @@ export interface BattleResult {
   factions: Faction[];
   scene: Scene;
   keyframes: Keyframe[];
+  /** The same war without gaps, for watching it. */
+  film: WarFilm;
   log: LogEntry[];
   outcome: BattleOutcome;
 }

@@ -16,6 +16,8 @@ const MAX_TICKS = 900;
 const SATELLITE_SHARE = 0.03;
 /** A country fights on for at least this long after losing its capital. */
 const SHOCK_TICKS = 11;
+/** How long the winner takes to march through a country that has given up. */
+const COLLAPSE_TICKS = 13;
 /** How far fortune can swing a side's fighting value, as the spread of its logarithm. */
 const FORTUNE = 0.2;
 
@@ -49,8 +51,18 @@ export interface WarSnapshot {
   fighting: boolean[];
 }
 
+/** One cell changing hands. */
+export interface CellFlip {
+  tick: number;
+  cell: number;
+  from: number;
+  to: number;
+}
+
 export interface War {
   snapshots: WarSnapshot[];
+  /** Every change of hands, in order. */
+  flips: CellFlip[];
   events: WarEvent[];
   winner: number;
   /** Capital of each country, as a cell. */
@@ -60,11 +72,16 @@ export interface War {
 }
 
 interface Offensive {
+  /** Supplied by sea or air, so that it can hold out alone for a while. */
+  isLanding: boolean;
   side: number;
   against: number;
   /** The capital it is after. */
   target: number;
   cell: number;
+  /** Where it is heading, as a unit vector. */
+  dx: number;
+  dy: number;
   radius: number;
   strength: number;
   until: number;
@@ -98,6 +115,8 @@ export class WarSimulation {
   private readonly progress: Float32Array;
   /** Rivers, hills, cities: how easily each cell gives way. Never the same twice. */
   private readonly ground: Float32Array;
+  /** 1 for land without a way home: whoever stands there runs out of everything. */
+  private readonly cutOff: Uint8Array;
   /** Tick at which a cell of a beaten country changes hands, and to whom. */
   private readonly fallsAt: Int32Array;
   private readonly fallsTo: Uint8Array;
@@ -123,6 +142,9 @@ export class WarSimulation {
   private tick = 0;
   private readonly events: WarEvent[] = [];
   private readonly snapshots: WarSnapshot[] = [];
+  private readonly flips: CellFlip[] = [];
+  /** Owners as of the last tick that was looked at. */
+  private readonly seen: Uint8Array;
 
   constructor(
     private readonly grid: Grid,
@@ -140,9 +162,12 @@ export class WarSimulation {
       const x = grid.column[c]!;
       const y = grid.row[c]!;
       const rough =
-        this.noise.at(x / 9 + 71, y / 9 + 13, 0.5) + 0.7 * this.noise.at(x / 3.6 + 7, y / 3.6 + 91, 0.5);
-      this.ground[c] = clamp(1 + rough * 0.95, 0.3, 1.9);
+        this.noise.at(x / 9 + 71, y / 9 + 13, 0.5) + 0.8 * this.noise.at(x / 3.4 + 7, y / 3.4 + 91, 0.5);
+      // Along valleys and motorways it goes much faster: that is where breakthroughs happen.
+      const road = 1 - Math.abs(this.noise.at(x / 8 + 23, y / 8 + 57, 0.5)) * 5;
+      this.ground[c] = clamp(Math.exp(rough * 1.05) * (1 + 1.5 * Math.max(0, road)), 0.22, 3.4);
     }
+    this.cutOff = new Uint8Array(count);
     this.fallsAt = new Int32Array(count).fill(-1);
     this.fallsTo = new Uint8Array(count);
     this.startArmy = sizeArmies(sides, balance);
@@ -175,6 +200,7 @@ export class WarSimulation {
       .forEach((country, i) => {
         this.countries[i]!.seat = grid.nearestCell(country.seat.at, i);
       });
+    this.seen = this.owner.slice();
     this.density = held.map((cells, s) => this.startArmy[s]! / Math.max(1, cells));
     this.homeCells = held;
     this.fortune = sides.map(() => this.gaussian() * FORTUNE * 1.3);
@@ -188,6 +214,7 @@ export class WarSimulation {
     while (this.tick < MAX_TICKS) {
       this.tick += 1;
       this.step();
+      this.noteFlips();
       const standing = this.alive.filter(Boolean).length;
       const settled = standing <= 1 && !this.isAnythingFalling();
       if (this.tick % SNAPSHOT_EVERY === 0 || settled) this.save();
@@ -198,10 +225,12 @@ export class WarSimulation {
     // Nobody may be left behind enemy lines once it is over.
     if (last) this.owner.fill(winner);
     this.tick += SNAPSHOT_EVERY;
+    this.noteFlips();
     this.save();
     this.log("victory", { side: winner, country: this.leader(winner) });
     return {
       snapshots: this.snapshots,
+      flips: this.flips,
       events: this.events,
       winner,
       seats: this.countries.map((country) => country.seat),
@@ -222,6 +251,15 @@ export class WarSimulation {
       target: -1,
       ...about,
     });
+  }
+
+  private noteFlips(): void {
+    const { owner, seen, tick } = this;
+    for (let cell = 0; cell < owner.length; cell += 1) {
+      if (owner[cell] === seen[cell]) continue;
+      this.flips.push({ tick, cell, from: seen[cell]!, to: owner[cell]! });
+      seen[cell] = owner[cell]!;
+    }
   }
 
   private save(): void {
@@ -366,7 +404,7 @@ export class WarSimulation {
     this.planOffensives(power);
     if (tick >= this.nextLanding) this.planLanding(power);
     if (tick % 3 === 0) this.checkCountries();
-    if (tick % 6 === 0) this.relievePockets();
+    if (tick % 4 === 0) this.relievePockets();
 
     // Drafts replace part of the losses, as long as there is land to draft from.
     const held = this.cellsHeld();
@@ -392,12 +430,14 @@ export class WarSimulation {
       const holder = owner[c]!;
       if (this.fallsAt[c] !== -1) continue;
       let attacker = -1;
+      let supplied = 0;
       for (let n = 0; n < 8; n += 1) {
         const other = neighbours[c * 8 + n]!;
         if (other === -1) continue;
         const side = owner[other]!;
         if (side === holder || !this.alive[side]) continue;
         contact[side]! += n < 4 ? 1 : 0.7;
+        if (this.cutOff[other] === 0) supplied += 1;
       }
       let weight = 0;
       for (let s = 0; s < sides; s += 1) {
@@ -407,7 +447,8 @@ export class WarSimulation {
         }
         contact[s] = 0;
       }
-      if (attacker === -1) {
+      // Troops without supplies hold on for as long as they can. They do not attack.
+      if (attacker === -1 || supplied === 0) {
         if (progress[c]! > 0) progress[c] = progress[c]! * 0.8;
         continue;
       }
@@ -416,6 +457,7 @@ export class WarSimulation {
       const edge =
         Math.log(power[attacker]! / power[holder]!) * 0.72 * (1 + late) +
         this.boostAt(x, y, attacker, holder) +
+        (this.cutOff[c] ? 0.9 : 0) +
         // Whoever is lucky here is unlucky on the other side of the line.
         (attacker < holder ? 1 : -1) *
           luck *
@@ -425,9 +467,9 @@ export class WarSimulation {
         progress[c] = Math.max(0, progress[c]! - 0.04);
         continue;
       }
-      // A cell half surrounded falls sooner, which keeps fronts smooth.
-      const squeeze = clamp(weight / 2.4, 0.35, 2.4);
-      progress[c] = progress[c]! + 0.34 * Math.tanh(edge) * squeeze * this.ground[c]!;
+      // A cell half surrounded falls sooner, which keeps fronts from fraying.
+      const squeeze = clamp((weight / 2.4) ** 0.8, 0.4, 2.2);
+      progress[c] = progress[c]! + 0.3 * Math.tanh(edge) * squeeze * this.ground[c]!;
       const cost = this.density[holder]!;
       this.lose(holder, cost * 0.045 * squeeze);
       this.lose(attacker, cost * 0.03);
@@ -457,9 +499,13 @@ export class WarSimulation {
     for (const push of this.offensives) {
       const sign = push.side === attacker ? 1 : push.side === holder ? -0.6 : 0;
       if (sign === 0) continue;
-      const dx = (column[push.cell]! - x) / push.radius;
-      const dy = (row[push.cell]! - y) / push.radius;
-      boost += sign * push.strength * Math.exp(-(dx * dx + dy * dy));
+      const dx = (x - column[push.cell]!) / push.radius;
+      const dy = (y - row[push.cell]!) / push.radius;
+      // Long and narrow, with most of its weight ahead of the tip.
+      const ahead = dx * push.dx + dy * push.dy;
+      const aside = dx * push.dy - dy * push.dx;
+      const along = ahead > 0 ? ahead / 1.5 : ahead / 1.1;
+      boost += sign * push.strength * Math.exp(-(along * along + (aside / 0.62) ** 2));
     }
     return boost;
   }
@@ -506,6 +552,7 @@ export class WarSimulation {
             push.cell = c;
           }
         }
+        this.aim(push);
       }
     }
     this.army.forEach((_, side) => {
@@ -518,17 +565,34 @@ export class WarSimulation {
       const target = this.pickTarget(side, front);
       if (target === null) return;
       const radius = clamp(Math.sqrt(this.grid.count) * 0.062, 2.5, 7);
-      this.offensives.push({
+      const push: Offensive = {
+        isLanding: false,
+        dx: 0,
+        dy: 0,
         side,
         against: target.against,
         target: target.country,
         cell: target.cell,
         radius,
-        strength: 1.1 + this.random() * 0.8,
-        until: tick + 24 + Math.floor(this.random() * 20),
-      });
+        strength: 1.35 + this.random() * 0.9,
+        until: tick + 26 + Math.floor(this.random() * 22),
+      };
+      this.aim(push);
+      this.offensives.push(push);
       this.log("push", { side, country: this.leader(side), cell: target.cell, target: target.country });
     });
+  }
+
+  /** Points an offensive at the capital it is after. */
+  private aim(push: Offensive): void {
+    if (push.target === -1) return;
+    const { column, row } = this.grid;
+    const { seat } = this.countries[push.target]!;
+    const dx = column[seat]! - column[push.cell]!;
+    const dy = row[seat]! - row[push.cell]!;
+    const length = Math.hypot(dx, dy);
+    push.dx = length > 0 ? dx / length : 0;
+    push.dy = length > 0 ? dy / length : 0;
   }
 
   /** The enemy capital that is easiest to get at from the front, more or less. */
@@ -688,7 +752,10 @@ export class WarSimulation {
     }
     const target = this.countries.findIndex((c) => c.seat !== -1 && this.landmass[c.seat] === this.landmass[to] && c.side === against);
     // Ships and aircraft keep a fresh beachhead alive until it can stand by itself.
-    this.offensives.push({
+    const push: Offensive = {
+      isLanding: true,
+      dx: 0,
+      dy: 0,
       side,
       against,
       target,
@@ -696,7 +763,9 @@ export class WarSimulation {
       radius: clamp(Math.sqrt(grid.count) * 0.1, 4, 12),
       strength: 1.7,
       until: tick + 44,
-    });
+    };
+    this.aim(push);
+    this.offensives.push(push);
     this.log("landing", { side, country: grid.country[to]!, cell: to, from });
   }
 
@@ -707,6 +776,7 @@ export class WarSimulation {
     const label = new Int32Array(count).fill(-1);
     const queue = new Int32Array(count);
     const held = this.cellsHeld();
+    this.cutOff.fill(0);
     for (let start = 0; start < count; start += 1) {
       if (label[start] !== -1) continue;
       const side = owner[start]!;
@@ -714,10 +784,12 @@ export class WarSimulation {
       let tail = 0;
       let enemy = -1;
       let hasSeat = false;
+      let hasPort = false;
       queue[tail++] = start;
       label[start] = start;
       while (head < tail) {
         const c = queue[head++]!;
+        if (grid.coast[c]) hasPort = true;
         for (let n = c * 8; n < c * 8 + 4; n += 1) {
           const other = neighbours[n]!;
           if (other === -1) continue;
@@ -732,14 +804,15 @@ export class WarSimulation {
       for (const country of this.countries) {
         if (country.side === side && country.fighting && label[country.seat] === start) hasSeat = true;
       }
-      if (enemy === -1 || hasSeat || tail > Math.max(5, held[side]! * 0.12)) continue;
       const isGuarded = this.offensives.some(
-        (push) => push.side === side && label[push.cell] === start,
+        (push) => push.isLanding && push.side === side && label[push.cell] === start,
       );
-      if (isGuarded) continue;
+      if (enemy === -1 || hasSeat || isGuarded || tail > held[side]! * 0.45) continue;
+      if (!hasPort) for (let i = 0; i < tail; i += 1) this.cutOff[queue[i]!] = 1;
+      if (tail > Math.max(5, held[side]! * 0.12)) continue;
       for (let i = 0; i < tail; i += 1) {
         const c = queue[i]!;
-        this.progress[c] = this.progress[c]! + (tail < 6 ? 1 : 0.45);
+        this.progress[c] = this.progress[c]! + (tail < 6 ? 1 : 0.3);
       }
     }
   }
@@ -824,7 +897,7 @@ export class WarSimulation {
     for (const c of left) {
       const to = heir[c] !== -1 ? heir[c]! : fallback;
       if (!isAny || to === side) continue;
-      const delay = heir[c] !== -1 ? (distance[c]! / furthest) * 9 : 6;
+      const delay = heir[c] !== -1 ? (distance[c]! / furthest) * COLLAPSE_TICKS : COLLAPSE_TICKS / 2;
       this.fallsAt[c] = tick + 1 + Math.round(delay);
       this.fallsTo[c] = to;
     }

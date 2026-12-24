@@ -20,6 +20,9 @@ export const LAYERS = {
   satelliteBase: "satellite-base",
   satellite: "satellite",
   territoryFill: "territory-fill",
+  /** Both added by `territorySync`: land that is changing hands, and the light along it. */
+  conquestFill: "conquest-fill",
+  conquestLight: "conquest-light",
   borders: "country-borders",
   countryHoverFill: "country-hover-fill",
   /** Added by `territorySync`, below the core: a style cannot describe a custom layer. */
@@ -156,6 +159,8 @@ export function buildMapStyle(projection: ProjectionMode, showBorders: boolean):
         paint: {
           "fill-color": FILL,
           "fill-opacity": TERRITORY_FILL_OPACITY,
+          // `territorySync` hides and shows it from one frame to the next.
+          "fill-opacity-transition": { duration: 0, delay: 0 },
           // The glow covers the edge; antialiasing would only add a seam under it.
           "fill-antialias": false,
         },
@@ -193,6 +198,8 @@ export function buildMapStyle(projection: ProjectionMode, showBorders: boolean):
           "line-color": BORDER,
           "line-width": widthByZoom(TERRITORY_LINE_WIDTH),
           "line-blur": 0.35,
+          "line-opacity": 1,
+          "line-opacity-transition": { duration: 0, delay: 0 },
           // Drawn just inside its own land, so a front shows both sides' colours.
           "line-offset": widthByZoom(TERRITORY_LINE_WIDTH * 0.42),
         },

@@ -2,6 +2,11 @@ import type { Map as MapLibreMap } from "maplibre-gl";
 import { createStore } from "zustand/vanilla";
 import { poseToMapCamera, readPose } from "@/components/map/tools/stageFraming";
 import { EMPTY_SCENE } from "@/lib/constants";
+import { filmOf } from "@/lib/conquest/films";
+import { pacedShare } from "@/lib/conquest/pace";
+import { type AdvanceFrame, conquestStage } from "@/lib/conquest/stage";
+import type { AdvanceFilm, WarFilm } from "@/lib/conquest/types";
+import { WarReel } from "@/lib/conquest/watch";
 import { getGeoClient } from "@/lib/geoClient";
 import { interpolateCamera, interpolateScene, isSamePose } from "@/lib/interpolate";
 import { clamp } from "@/lib/utils";
@@ -31,6 +36,8 @@ const OPEN_MS = 700;
 const PREVIOUS_GRACE_MS = 500;
 
 const MORPH_STATES_PER_SECOND = 14;
+/** With a film to watch, shapes are only for pausing in between and for the counters. */
+const FILMED_STATES_PER_SECOND = 5;
 const MORPH_STATES_MIN = 4;
 const MORPH_STATES_MAX = 36;
 const PREPARE_DELAY_MS = 500;
@@ -77,8 +84,9 @@ export function advancePosition(
   };
 }
 
-export function morphStepsFor(transitionMs: number): number {
-  const wanted = Math.round((transitionMs / 1000) * MORPH_STATES_PER_SECOND);
+export function morphStepsFor(transitionMs: number, isFilmed = false): number {
+  const perSecond = isFilmed ? FILMED_STATES_PER_SECOND : MORPH_STATES_PER_SECOND;
+  const wanted = Math.round((transitionMs / 1000) * perSecond);
   return clamp(wanted, MORPH_STATES_MIN, MORPH_STATES_MAX);
 }
 
@@ -126,6 +134,18 @@ function countPositions(states: readonly TerritoryMap[]): number {
     }
   }
   return count;
+}
+
+/** The same for a film: about as much memory as this many coordinates. */
+function filmSize(film: AdvanceFilm | null): number {
+  if (!film) return 0;
+  const lands = [...film.still, ...film.moving];
+  const corners = lands.reduce(
+    (sum, { mesh }) => sum + mesh.points.length + mesh.triangles.length,
+    0,
+  );
+  const samples = film.fields.reduce((sum, field) => sum + field.value.length, 0);
+  return Math.ceil((corners + samples) / 10);
 }
 
 interface MorphCacheOptions {
@@ -216,7 +236,7 @@ class MorphCache {
   private keep(segment: Segment, states: TerritoryMap[]): void {
     const key = this.keyOf(segment);
     this.remove(key);
-    const size = countPositions(states);
+    const size = countPositions(states) + filmSize(filmOf(states));
     this.morphs.set(key, { states, steps: segment.steps, size });
     this.size += size;
     for (const old of [...this.morphs.keys()]) {
@@ -288,6 +308,11 @@ export interface PlaybackController {
   previous(): void;
   /** Loads a keyframe for editing and eases the camera to its pose. */
   open(keyframeId: string): void;
+  /**
+   * Gives the keyframes now in the store a film of their own, which knows every moment
+   * between them. It is dropped as soon as the keyframes change.
+   */
+  setFilm(film: WarFilm | null): void;
   /** Prepares fronts in the background as keyframes change. Returns a cleanup. */
   watch(): () => void;
   /** Stops everything and frees the prepared fronts. Usable again afterwards. */
@@ -325,6 +350,7 @@ export function createPlaybackEngine(overrides: Partial<PlaybackDeps> = {}): Pla
   let cutTo: TerritoryMap | null = null;
   let unsubscribePainting: (() => void) | null = null;
   let prepareTimer: ReturnType<typeof setTimeout> | null = null;
+  let screening: { reel: WarReel; keyframes: readonly Keyframe[] } | null = null;
 
   const morphs = new MorphCache({
     compute: ({ from, to, steps }) => deps.getGeoClient().computeTransition(from, to, steps),
@@ -336,11 +362,21 @@ export function createPlaybackEngine(overrides: Partial<PlaybackDeps> = {}): Pla
     },
   });
 
+  /** The film of the war on show, if there is one and something to draw it with. */
+  function reel(): WarReel | null {
+    if (!screening || !conquestStage.getState().isReady) return null;
+    return screening.keyframes === store.getState().keyframes ? screening.reel : null;
+  }
+
+  function setFilm(film: WarFilm | null): void {
+    screening = film && { reel: new WarReel(film), keyframes: store.getState().keyframes };
+  }
+
   /* -------------------------- fronts -------------------------- */
 
   function movingSegments(startAt = 0): Segment[] {
     const { keyframes, settings } = store.getState();
-    if (!settings.morphFronts) return [];
+    if (!settings.morphFronts || reel()) return [];
     const segments: Segment[] = [];
     const count = Math.max(0, keyframes.length - 1);
     for (let n = 0; n < count; n++) {
@@ -351,7 +387,7 @@ export function createPlaybackEngine(overrides: Partial<PlaybackDeps> = {}): Pla
       segments.push({
         from: from.scene.territories,
         to: to.scene.territories,
-        steps: morphStepsFor(from.transitionMs),
+        steps: morphStepsFor(from.transitionMs, conquestStage.getState().isReady),
       });
     }
     return segments;
@@ -385,22 +421,58 @@ export function createPlaybackEngine(overrides: Partial<PlaybackDeps> = {}): Pla
     }, PREPARE_DELAY_MS);
   }
 
-  function territoriesAt(from: Keyframe, to: Keyframe, t: number): TerritoryMap {
+  /** `pace` is how far the fronts are, which is not quite the same as the time `t`. */
+  function territoriesAt(from: Keyframe, to: Keyframe, t: number, pace: number): TerritoryMap {
     const { settings, playback } = store.getState();
     const a = from.scene.territories;
     const b = to.scene.territories;
-    if (hasSameShapes(a, b)) return a;
+    if (hasSameShapes(a, b) || reel()) return a;
     if (playback.status !== "playing" || t < 0.5) cutTo = null;
     if (settings.morphFronts && cutTo !== b) {
       const states = morphs.get({ from: a, to: b });
       if (states && states.length > 0) {
-        const index = Math.floor(t * (states.length + 1));
+        const index = Math.floor(pace * (states.length + 1));
         return index === 0 ? a : (states[index - 1] ?? b);
       }
     }
     if (t < 0.5) return a;
     if (playback.status === "playing") cutTo = b;
     return b;
+  }
+
+  /** The film of the transition that starts at a keyframe, once it is ready. */
+  function advanceAt(index: number): { film: AdvanceFilm; seconds: number } | null {
+    const { keyframes } = store.getState();
+    const from = keyframes[index];
+    const to = keyframes[index + 1];
+    if (!from || !to) return null;
+    const film = filmOf(morphs.get({ from: from.scene.territories, to: to.scene.territories }));
+    return film && { film, seconds: from.transitionMs / 1000 };
+  }
+
+  /** What to draw between two keyframes. Null leaves it to the ordinary layers. */
+  function advanceFrame(position: number, status: PlaybackStatus): AdvanceFrame | null {
+    const { keyframes, settings } = store.getState();
+    if (!settings.morphFronts || !conquestStage.getState().isReady) return null;
+    if (status !== "playing" && Number.isInteger(position)) return null;
+    let index = Math.min(Math.floor(position), keyframes.length - 2);
+    let t = position - index;
+    // Where nothing moves, the end of the last advance looks just the same.
+    while (index > 0 && stands(index)) {
+      index -= 1;
+      t = 1;
+    }
+    if (stands(index)) return null;
+    const now = advanceAt(index);
+    if (!now) return null;
+    return { ...now, t: pacedShare(keyframes, index, t), previous: advanceAt(index - 1) };
+  }
+
+  function stands(index: number): boolean {
+    const { keyframes } = store.getState();
+    const from = keyframes[index]?.scene.territories;
+    const to = keyframes[index + 1]?.scene.territories;
+    return !from || !to || hasSameShapes(from, to);
   }
 
   /* -------------------------- drawing -------------------------- */
@@ -415,19 +487,31 @@ export function createPlaybackEngine(overrides: Partial<PlaybackDeps> = {}): Pla
     const { from, to, t } = locate(position);
     if (!from) return;
     const { playback, activeKeyframeId, showScene } = store.getState();
-    if (playback.position !== position || playback.status !== status || activeKeyframeId !== from.id) {
+    if (
+      playback.position !== position ||
+      playback.status !== status ||
+      activeKeyframeId !== from.id
+    ) {
       store.setState({
         // Capturing now must insert right after the keyframe the playhead has passed.
         activeKeyframeId: from.id,
         playback: { ...playback, position, status },
       });
     }
-    const scene =
+    const pace = pacedShare(store.getState().keyframes, Math.floor(position), t);
+    let scene =
       to && t > 0
-        ? interpolateScene(from.scene, to.scene, t, territoriesAt(from, to, t))
+        ? interpolateScene(from.scene, to.scene, t, territoriesAt(from, to, t, pace), pace)
         : from.scene;
+    const film = reel();
+    if (film) scene = { ...scene, ...film.markersAt(position) };
     shown = scene;
     if (scene !== store.getState().scene) showScene(scene);
+    // After the store, so that whoever listens finds the two in agreement.
+    const frame = film ? film.frameAt(position) : advanceFrame(position, status);
+    if (frame) conquestStage.setState({ frame, standsFor: scene.territories });
+    // The last picture stays up until the ordinary layers have caught up.
+    else if (conquestStage.getState().standsFor) conquestStage.setState({ standsFor: null });
   }
 
   /** Fronts became ready, or a setting changed, while resting between two keyframes. */
@@ -440,6 +524,8 @@ export function createPlaybackEngine(overrides: Partial<PlaybackDeps> = {}): Pla
   function poseAt(position: number): CameraPose | null {
     const { from, to, t } = locate(position);
     if (!from) return null;
+    const film = reel();
+    if (film) return film.poseAt(position);
     return to ? interpolateCamera(from.camera, to.camera, t) : from.camera;
   }
 
@@ -518,7 +604,8 @@ export function createPlaybackEngine(overrides: Partial<PlaybackDeps> = {}): Pla
       const entersSegment = Math.floor(next.position) !== Math.floor(position);
       position = next.position;
       render(position, "playing");
-      if (position >= last) holdLeftMs = Math.max(1, END_HOLD_MS - next.leftoverMs / playback.speed);
+      if (position >= last)
+        holdLeftMs = Math.max(1, END_HOLD_MS - next.leftoverMs / playback.speed);
       else if (entersSegment) prepareFronts();
     }
     moveCamera(position, elapsed);
@@ -695,11 +782,12 @@ export function createPlaybackEngine(overrides: Partial<PlaybackDeps> = {}): Pla
     if (prepareTimer !== null) clearTimeout(prepareTimer);
     prepareTimer = null;
     morphs.clear();
+    screening = null;
     shown = null;
     shownPose = null;
   }
 
-  return { play, pause, toggle, stop, seek, next, previous, open, watch, dispose };
+  return { play, pause, toggle, stop, seek, next, previous, open, setFilm, watch, dispose };
 }
 
 /** The app's one transport. */
