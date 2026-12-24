@@ -1,0 +1,706 @@
+import type { Map as MapLibreMap } from "maplibre-gl";
+import { createStore } from "zustand/vanilla";
+import { poseToMapCamera, readPose } from "@/components/map/tools/stageFraming";
+import { EMPTY_SCENE } from "@/lib/constants";
+import { getGeoClient } from "@/lib/geoClient";
+import { interpolateCamera, interpolateScene, isSamePose } from "@/lib/interpolate";
+import { clamp } from "@/lib/utils";
+import { useMapStore } from "@/store/mapStore";
+import { useWarStore } from "@/store/warStore";
+import type {
+  CameraPose,
+  GeoClient,
+  Keyframe,
+  PlaybackStatus,
+  Scene,
+  TerritoryMap,
+} from "@/types/war";
+
+/*
+ * Plays keyframes back by writing in-between scenes into the store. No React:
+ * playback has to survive the timeline unmounting, which is what happens when
+ * the user presses H to record in cinema mode.
+ */
+
+/** Longer gaps (a hidden tab, a stalled frame) hold playback back instead of skipping ahead. */
+const MAX_FRAME_MS = 200;
+const END_HOLD_MS = 900;
+/** Glide from wherever the user was looking to the first pose of the shot. */
+const LEAD_IN_MS = 450;
+const OPEN_MS = 700;
+const PREVIOUS_GRACE_MS = 500;
+
+const MORPH_STATES_PER_SECOND = 14;
+const MORPH_STATES_MIN = 4;
+const MORPH_STATES_MAX = 36;
+const PREPARE_DELAY_MS = 500;
+/** Roughly 160 MB of coordinates, so a long timeline cannot exhaust a small machine. */
+const MORPH_CACHE_POSITIONS = 4_000_000;
+
+/* ------------------------------------------------------------------ */
+/* Timeline maths: position (keyframe index, fractional) <-> time at 1x */
+/* ------------------------------------------------------------------ */
+
+export function timelineDuration(keyframes: readonly Keyframe[]): number {
+  return positionToTime(keyframes, keyframes.length - 1);
+}
+
+export function positionToTime(keyframes: readonly Keyframe[], position: number): number {
+  let time = 0;
+  for (let i = 0; i < keyframes.length - 1 && i < position; i++) {
+    time += (keyframes[i]?.transitionMs ?? 0) * Math.min(1, position - i);
+  }
+  return time;
+}
+
+export function timeToPosition(keyframes: readonly Keyframe[], time: number): number {
+  let left = Math.max(0, time);
+  for (let i = 0; i < keyframes.length - 1; i++) {
+    const duration = keyframes[i]?.transitionMs ?? 0;
+    // Frame times add up with rounding crumbs; landing on a keyframe must be exact.
+    if (duration - left > 1e-6) return i + left / duration;
+    left = Math.max(0, left - duration);
+  }
+  return Math.max(0, keyframes.length - 1);
+}
+
+/** Moves along the timeline; `leftoverMs` is what did not fit before the end. */
+export function advancePosition(
+  keyframes: readonly Keyframe[],
+  position: number,
+  elapsedMs: number,
+): { position: number; leftoverMs: number } {
+  const time = positionToTime(keyframes, position) + elapsedMs;
+  return {
+    position: timeToPosition(keyframes, time),
+    leftoverMs: Math.max(0, time - timelineDuration(keyframes)),
+  };
+}
+
+export function morphStepsFor(transitionMs: number): number {
+  const wanted = Math.round((transitionMs / 1000) * MORPH_STATES_PER_SECOND);
+  return clamp(wanted, MORPH_STATES_MIN, MORPH_STATES_MAX);
+}
+
+/* ------------------------------------------------------------------ */
+/* Morph cache                                                         */
+/* ------------------------------------------------------------------ */
+
+export interface MorphStatus {
+  /** Segments of the timeline whose fronts move. */
+  total: number;
+  /** How many of those have their in-between states computed. */
+  ready: number;
+  /** Whether the rest are being computed right now. */
+  busy: boolean;
+}
+
+/** For the small "Preparing fronts" note in the timeline. */
+export const morphStatus = createStore<MorphStatus>()(() => ({ total: 0, ready: 0, busy: false }));
+
+interface Segment {
+  from: TerritoryMap;
+  to: TerritoryMap;
+  steps: number;
+}
+
+interface Morph {
+  /** Empty when the geometry engine failed on this pair. */
+  states: TerritoryMap[];
+  steps: number;
+  /** Coordinates held, counting shared shapes once. */
+  size: number;
+}
+
+function hasSameShapes(a: TerritoryMap, b: TerritoryMap): boolean {
+  if (a === b) return true;
+  return Object.keys({ ...a, ...b }).every((id) => (a[id] ?? null) === (b[id] ?? null));
+}
+
+function countPositions(states: readonly TerritoryMap[]): number {
+  const shapes = new Set(states.flatMap((state) => Object.values(state)));
+  let count = 0;
+  for (const shape of shapes) {
+    for (const polygon of shape?.coordinates ?? []) {
+      for (const ring of polygon) count += ring.length;
+    }
+  }
+  return count;
+}
+
+interface MorphCacheOptions {
+  compute(segment: Segment): Promise<TerritoryMap[]>;
+  whenIdle(callback: () => void): () => void;
+  /** Results take main-thread time to receive, so nothing starts mid-stroke. */
+  isPainting(): boolean;
+  onChange(): void;
+}
+
+/** Computes one segment at a time, most urgent first, and keeps the recently used ones. */
+class MorphCache {
+  private readonly ids = new WeakMap<TerritoryMap, number>();
+  private lastId = 0;
+  /** Insertion order doubles as recency. */
+  private readonly morphs = new Map<string, Morph>();
+  private size = 0;
+  private queue: Segment[] = [];
+  private urgent = 0;
+  private running = false;
+  private skipIdle: (() => void) | null = null;
+  private epoch = 0;
+
+  constructor(private readonly options: MorphCacheOptions) {}
+
+  get busy(): boolean {
+    return this.running || this.queue.length > 0;
+  }
+
+  private keyOf({ from, to }: Pick<Segment, "from" | "to">): string {
+    const idOf = (map: TerritoryMap) => {
+      const known = this.ids.get(map);
+      if (known !== undefined) return known;
+      this.lastId += 1;
+      this.ids.set(map, this.lastId);
+      return this.lastId;
+    };
+    return `${idOf(from)}>${idOf(to)}`;
+  }
+
+  get(segment: Pick<Segment, "from" | "to">): TerritoryMap[] | undefined {
+    const key = this.keyOf(segment);
+    const morph = this.morphs.get(key);
+    if (!morph) return undefined;
+    this.morphs.delete(key);
+    this.morphs.set(key, morph);
+    return morph.states;
+  }
+
+  has(segment: Segment): boolean {
+    const morph = this.morphs.get(this.keyOf(segment));
+    // A much longer transition than the one it was made for deserves a smoother morph.
+    return morph !== undefined && (morph.states.length === 0 || morph.steps >= segment.steps * 0.6);
+  }
+
+  /** Replaces the work list. The first `urgent` segments are about to be on screen. */
+  want(segments: readonly Segment[], urgent: number): void {
+    const missing = segments.filter((segment) => !this.has(segment));
+    this.urgent = segments.slice(0, urgent).filter((segment) => missing.includes(segment)).length;
+    this.queue = missing;
+    if (this.urgent > 0) this.skipIdle?.();
+    void this.run();
+  }
+
+  forgetFailures(): void {
+    for (const [key, morph] of this.morphs) if (morph.states.length === 0) this.morphs.delete(key);
+  }
+
+  /** Drops everything that is not part of the given segments. */
+  keepOnly(segments: readonly Segment[]): void {
+    const keep = new Set(segments.map((segment) => this.keyOf(segment)));
+    for (const key of [...this.morphs.keys()]) if (!keep.has(key)) this.remove(key);
+  }
+
+  clear(): void {
+    this.epoch += 1;
+    this.queue = [];
+    this.morphs.clear();
+    this.size = 0;
+    this.skipIdle?.();
+  }
+
+  private remove(key: string): void {
+    this.size -= this.morphs.get(key)?.size ?? 0;
+    this.morphs.delete(key);
+  }
+
+  private keep(segment: Segment, states: TerritoryMap[]): void {
+    const key = this.keyOf(segment);
+    this.remove(key);
+    const size = countPositions(states);
+    this.morphs.set(key, { states, steps: segment.steps, size });
+    this.size += size;
+    for (const old of [...this.morphs.keys()]) {
+      if (this.size <= MORPH_CACHE_POSITIONS || old === key) break;
+      this.remove(old);
+    }
+  }
+
+  private idle(): Promise<void> {
+    return new Promise((resolve) => {
+      const done = () => {
+        cancel();
+        this.skipIdle = null;
+        resolve();
+      };
+      const cancel = this.options.whenIdle(done);
+      this.skipIdle = done;
+    });
+  }
+
+  private async run(): Promise<void> {
+    if (this.running) return;
+    this.running = true;
+    while (this.queue.length > 0) {
+      if (this.urgent === 0) await this.idle();
+      const isFull = this.size >= MORPH_CACHE_POSITIONS;
+      // Working ahead must not push out what is already prepared.
+      if (this.urgent === 0 && (isFull || this.options.isPainting())) this.queue = [];
+      const segment = this.queue.shift();
+      if (!segment) break;
+      this.urgent = Math.max(0, this.urgent - 1);
+      const epoch = this.epoch;
+      this.options.onChange();
+      let states: TerritoryMap[] = [];
+      try {
+        states = await this.options.compute(segment);
+      } catch {
+        // Kept as an empty morph: this segment cuts halfway instead of retrying every frame.
+      }
+      if (epoch === this.epoch) this.keep(segment, states);
+    }
+    this.running = false;
+    this.options.onChange();
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Engine                                                              */
+/* ------------------------------------------------------------------ */
+
+export interface PlaybackDeps {
+  getMap(): MapLibreMap | null;
+  getGeoClient(): Pick<GeoClient, "computeTransition">;
+  requestFrame(callback: (now: number) => void): number;
+  cancelFrame(handle: number): void;
+  whenIdle(callback: () => void): () => void;
+}
+
+export interface PlaybackController {
+  play(): void;
+  /** Leaves the in-between scene live, ready to be edited or captured. */
+  pause(): void;
+  toggle(): void;
+  /** Ends playback and goes back to the first keyframe. Does nothing when already stopped. */
+  stop(): void;
+  /** Float keyframe index. Keeps playing from there when it was playing. */
+  seek(position: number): void;
+  next(): void;
+  previous(): void;
+  /** Loads a keyframe for editing and eases the camera to its pose. */
+  open(keyframeId: string): void;
+  /** Prepares fronts in the background as keyframes change. Returns a cleanup. */
+  watch(): () => void;
+  /** Stops everything and frees the prepared fronts. Usable again afterwards. */
+  dispose(): void;
+}
+
+const browserDeps: PlaybackDeps = {
+  getMap: () => useMapStore.getState().map,
+  getGeoClient: () => getGeoClient(),
+  requestFrame: (callback) => requestAnimationFrame(callback),
+  cancelFrame: (handle) => cancelAnimationFrame(handle),
+  whenIdle: (callback) => {
+    // Safari has no requestIdleCallback.
+    if (typeof window.requestIdleCallback !== "function") {
+      const timer = window.setTimeout(callback, 80);
+      return () => window.clearTimeout(timer);
+    }
+    const handle = window.requestIdleCallback(callback, { timeout: 1000 });
+    return () => window.cancelIdleCallback(handle);
+  },
+};
+
+export function createPlaybackEngine(overrides: Partial<PlaybackDeps> = {}): PlaybackController {
+  const deps: PlaybackDeps = { ...browserDeps, ...overrides };
+  const store = useWarStore;
+
+  let frame: number | null = null;
+  let lastTick: number | null = null;
+  let holdLeftMs = 0;
+  /** The last scene written here. Anything else in the store is the user's edit. */
+  let shown: Scene | null = null;
+  let shownPose: CameraPose | null = null;
+  let leadIn: { from: CameraPose; elapsedMs: number } | null = null;
+  /** The target whose fronts were already shown early, so its morph must not rewind them. */
+  let cutTo: TerritoryMap | null = null;
+  let unsubscribePainting: (() => void) | null = null;
+  let prepareTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const morphs = new MorphCache({
+    compute: ({ from, to, steps }) => deps.getGeoClient().computeTransition(from, to, steps),
+    whenIdle: deps.whenIdle,
+    isPainting: () => store.getState().isPainting,
+    onChange: () => {
+      publishMorphStatus();
+      refresh();
+    },
+  });
+
+  /* -------------------------- fronts -------------------------- */
+
+  function movingSegments(startAt = 0): Segment[] {
+    const { keyframes, settings } = store.getState();
+    if (!settings.morphFronts) return [];
+    const segments: Segment[] = [];
+    const count = Math.max(0, keyframes.length - 1);
+    for (let n = 0; n < count; n++) {
+      const i = (startAt + n) % count;
+      const from = keyframes[i];
+      const to = keyframes[i + 1];
+      if (!from || !to || hasSameShapes(from.scene.territories, to.scene.territories)) continue;
+      segments.push({
+        from: from.scene.territories,
+        to: to.scene.territories,
+        steps: morphStepsFor(from.transitionMs),
+      });
+    }
+    return segments;
+  }
+
+  function publishMorphStatus(): void {
+    const segments = movingSegments();
+    const ready = segments.filter((segment) => morphs.has(segment)).length;
+    const busy = morphs.busy && ready < segments.length;
+    const now = morphStatus.getState();
+    if (now.total !== segments.length || now.ready !== ready || now.busy !== busy) {
+      morphStatus.setState({ total: segments.length, ready, busy });
+    }
+  }
+
+  /** Orders the work from the playhead on, wrapping round so everything gets its turn. */
+  function prepareFronts(): void {
+    const { playback, isPainting } = store.getState();
+    const segments = movingSegments(Math.floor(playback.position));
+    morphs.keepOnly(segments);
+    const urgent = playback.status === "stopped" ? 0 : 2;
+    if (!isPainting || urgent > 0) morphs.want(segments, urgent);
+    publishMorphStatus();
+  }
+
+  function schedulePrepare(): void {
+    if (prepareTimer !== null) clearTimeout(prepareTimer);
+    prepareTimer = setTimeout(() => {
+      prepareTimer = null;
+      prepareFronts();
+    }, PREPARE_DELAY_MS);
+  }
+
+  function territoriesAt(from: Keyframe, to: Keyframe, t: number): TerritoryMap {
+    const { settings, playback } = store.getState();
+    const a = from.scene.territories;
+    const b = to.scene.territories;
+    if (hasSameShapes(a, b)) return a;
+    if (playback.status !== "playing" || t < 0.5) cutTo = null;
+    if (settings.morphFronts && cutTo !== b) {
+      const states = morphs.get({ from: a, to: b });
+      if (states && states.length > 0) {
+        const index = Math.floor(t * (states.length + 1));
+        return index === 0 ? a : (states[index - 1] ?? b);
+      }
+    }
+    if (t < 0.5) return a;
+    if (playback.status === "playing") cutTo = b;
+    return b;
+  }
+
+  /* -------------------------- drawing -------------------------- */
+
+  function locate(position: number): { from?: Keyframe; to?: Keyframe; t: number } {
+    const { keyframes } = store.getState();
+    const index = clamp(Math.floor(position), 0, Math.max(0, keyframes.length - 1));
+    return { from: keyframes[index], to: keyframes[index + 1], t: position - index };
+  }
+
+  function render(position: number, status: PlaybackStatus): void {
+    const { from, to, t } = locate(position);
+    if (!from) return;
+    const { playback, activeKeyframeId, showScene } = store.getState();
+    if (playback.position !== position || playback.status !== status || activeKeyframeId !== from.id) {
+      store.setState({
+        // Capturing now must insert right after the keyframe the playhead has passed.
+        activeKeyframeId: from.id,
+        playback: { ...playback, position, status },
+      });
+    }
+    const scene =
+      to && t > 0
+        ? interpolateScene(from.scene, to.scene, t, territoriesAt(from, to, t))
+        : from.scene;
+    shown = scene;
+    if (scene !== store.getState().scene) showScene(scene);
+  }
+
+  /** Fronts became ready, or a setting changed, while resting between two keyframes. */
+  function refresh(): void {
+    const { playback, scene } = store.getState();
+    if (playback.status !== "paused" || scene !== shown) return;
+    render(playback.position, "paused");
+  }
+
+  function poseAt(position: number): CameraPose | null {
+    const { from, to, t } = locate(position);
+    if (!from) return null;
+    return to ? interpolateCamera(from.camera, to.camera, t) : from.camera;
+  }
+
+  function moveCamera(position: number, elapsedMs = 0): void {
+    const map = deps.getMap();
+    let pose = poseAt(position);
+    if (!map || !pose || !store.getState().settings.followCamera) return;
+    if (leadIn) {
+      leadIn.elapsedMs += elapsedMs;
+      if (leadIn.elapsedMs >= LEAD_IN_MS) leadIn = null;
+      else pose = interpolateCamera(leadIn.from, pose, leadIn.elapsedMs / LEAD_IN_MS);
+    }
+    if (shownPose && isSamePose(pose, shownPose)) return;
+    shownPose = pose;
+    map.jumpTo(poseToMapCamera(pose));
+  }
+
+  function easeCamera(position: number): void {
+    const map = deps.getMap();
+    const pose = poseAt(position);
+    if (!map || !pose || !store.getState().settings.followCamera) return;
+    shownPose = null;
+    map.easeTo({ ...poseToMapCamera(pose), duration: OPEN_MS });
+  }
+
+  /* -------------------------- clock -------------------------- */
+
+  function halt(): void {
+    if (frame !== null) deps.cancelFrame(frame);
+    frame = null;
+    lastTick = null;
+    holdLeftMs = 0;
+    leadIn = null;
+    cutTo = null;
+    unsubscribePainting?.();
+    unsubscribePainting = null;
+  }
+
+  function schedule(): void {
+    frame = deps.requestFrame(tick);
+  }
+
+  function tick(now: number): void {
+    frame = null;
+    const { playback, keyframes, scene } = store.getState();
+    // Capturing, opening or loading something ends playback from the store's side.
+    if (playback.status !== "playing") {
+      halt();
+      return;
+    }
+    if (scene !== shown) {
+      // The user changed something mid-flight: stop here rather than overwrite it.
+      pause();
+      return;
+    }
+    const elapsed = lastTick === null ? 0 : clamp(now - lastTick, 0, MAX_FRAME_MS);
+    lastTick = now;
+    const last = keyframes.length - 1;
+    let { position } = playback;
+
+    if (holdLeftMs > 0) {
+      holdLeftMs -= elapsed;
+      if (holdLeftMs <= 0) {
+        if (!playback.loop) {
+          halt();
+          render(last, "stopped");
+          return;
+        }
+        position = 0;
+        cutTo = null;
+        render(position, "playing");
+        prepareFronts();
+      }
+    } else {
+      const next = advancePosition(keyframes, position, elapsed * playback.speed);
+      const entersSegment = Math.floor(next.position) !== Math.floor(position);
+      position = next.position;
+      render(position, "playing");
+      if (position >= last) holdLeftMs = Math.max(1, END_HOLD_MS - next.leftoverMs / playback.speed);
+      else if (entersSegment) prepareFronts();
+    }
+    moveCamera(position, elapsed);
+    schedule();
+  }
+
+  /** Keeps unsaved edits reachable through Undo before a keyframe replaces them. */
+  function protectEdits(): void {
+    const { scene, keyframes, past, checkpoint } = store.getState();
+    if (scene === shown || scene === EMPTY_SCENE) return;
+    if (keyframes.some((keyframe) => keyframe.scene === scene)) return;
+    // Already there: a second copy would make one press of Undo do nothing.
+    if (past[past.length - 1]?.scene === scene) return;
+    checkpoint();
+  }
+
+  /** Shared by every jump. Returns the clamped position, or null when jumping is impossible. */
+  function goTo(position: number): number | null {
+    const { keyframes, isPainting, selection, playback, select } = store.getState();
+    if (keyframes.length === 0 || isPainting || !Number.isFinite(position)) return null;
+    protectEdits();
+    if (selection) select(null);
+    const target = clamp(position, 0, keyframes.length - 1);
+    const playing = playback.status === "playing";
+    holdLeftMs = 0;
+    leadIn = null;
+    cutTo = null;
+    render(target, playing ? "playing" : Number.isInteger(target) ? "stopped" : "paused");
+    if (playing || !Number.isInteger(target)) prepareFronts();
+    return target;
+  }
+
+  /* -------------------------- transport -------------------------- */
+
+  function play(): void {
+    const { playback, keyframes, isPainting, selection, select, toast } = store.getState();
+    if (playback.status === "playing" || isPainting) return;
+    if (keyframes.length < 2) {
+      toast(
+        "info",
+        keyframes.length === 0
+          ? "Capture two keyframes to play a time-lapse."
+          : "Move the fronts and capture a second keyframe to play.",
+      );
+      return;
+    }
+    protectEdits();
+    if (selection) select(null);
+    halt();
+
+    const fromEnd = playback.position >= keyframes.length - 1;
+    const position = fromEnd ? 0 : Math.max(0, playback.position);
+    const map = deps.getMap();
+    const target = poseAt(position);
+    shownPose = null;
+    // Replaying from the end cuts to the opening shot; anything else glides there.
+    if (map && target && !fromEnd) {
+      const from = readPose(map);
+      if (!isSamePose(from, target)) leadIn = { from, elapsedMs: 0 };
+    }
+    morphs.forgetFailures();
+    render(position, "playing");
+    prepareFronts();
+    moveCamera(position);
+    unsubscribePainting = store.subscribe(
+      (s) => s.isPainting,
+      (painting) => {
+        if (painting) pause();
+      },
+    );
+    schedule();
+  }
+
+  function pause(): void {
+    const { playback, setPlayback } = store.getState();
+    halt();
+    if (playback.status !== "playing") return;
+    setPlayback({ status: Number.isInteger(playback.position) ? "stopped" : "paused" });
+  }
+
+  function toggle(): void {
+    if (store.getState().playback.status === "playing") pause();
+    else play();
+  }
+
+  function stop(): void {
+    if (store.getState().playback.status === "stopped") return;
+    pause();
+    if (goTo(0) !== null) easeCamera(0);
+  }
+
+  function seek(position: number): void {
+    const target = goTo(position);
+    if (target !== null) moveCamera(target);
+  }
+
+  function step(target: number): void {
+    const wasPlaying = store.getState().playback.status === "playing";
+    const reached = goTo(target);
+    if (reached === null) return;
+    if (wasPlaying) moveCamera(reached);
+    else easeCamera(reached);
+  }
+
+  function next(): void {
+    step(Math.floor(store.getState().playback.position) + 1);
+  }
+
+  function previous(): void {
+    const { playback, keyframes } = store.getState();
+    const { position, status } = playback;
+    const start = Math.floor(position);
+    const sinceStart = positionToTime(keyframes, position) - positionToTime(keyframes, start);
+    // As on any player: a second press just after a restart goes back one further.
+    const isRepeat = status === "playing" && sinceStart < PREVIOUS_GRACE_MS;
+    step(isRepeat ? start - 1 : Math.ceil(position) - 1);
+  }
+
+  function open(keyframeId: string): void {
+    const { keyframes, playback } = store.getState();
+    const index = keyframes.findIndex((keyframe) => keyframe.id === keyframeId);
+    if (index === -1) return;
+    if (playback.status === "playing") pause();
+    if (goTo(index) !== null) easeCamera(index);
+  }
+
+  /* -------------------------- lifecycle -------------------------- */
+
+  /** Reordering, deleting and duplicating move the open keyframe under the playhead. */
+  function followActiveKeyframe(): void {
+    const { keyframes, activeKeyframeId, playback, setPlayback } = store.getState();
+    if (playback.status === "playing") return;
+    const last = Math.max(0, keyframes.length - 1);
+    const index = keyframes.findIndex((keyframe) => keyframe.id === activeKeyframeId);
+    const resting = Number.isInteger(playback.position) && index !== -1;
+    const position = resting ? index : Math.min(playback.position, last);
+    if (position !== playback.position) setPlayback({ position });
+  }
+
+  function watch(): () => void {
+    const unsubscribers = [
+      store.subscribe(
+        (s) => s.keyframes,
+        () => {
+          followActiveKeyframe();
+          publishMorphStatus();
+          schedulePrepare();
+        },
+      ),
+      store.subscribe(
+        (s) => s.settings.morphFronts,
+        () => {
+          refresh();
+          schedulePrepare();
+        },
+      ),
+      store.subscribe(
+        (s) => s.isPainting,
+        (painting) => {
+          if (!painting) schedulePrepare();
+        },
+      ),
+    ];
+    schedulePrepare();
+    return () => {
+      for (const unsubscribe of unsubscribers) unsubscribe();
+      if (prepareTimer !== null) clearTimeout(prepareTimer);
+      prepareTimer = null;
+    };
+  }
+
+  function dispose(): void {
+    pause();
+    if (prepareTimer !== null) clearTimeout(prepareTimer);
+    prepareTimer = null;
+    morphs.clear();
+    shown = null;
+    shownPose = null;
+  }
+
+  return { play, pause, toggle, stop, seek, next, previous, open, watch, dispose };
+}
+
+/** The app's one transport. */
+export const playback: PlaybackController = createPlaybackEngine();

@@ -1,0 +1,162 @@
+.war-map {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #071526;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.war-map__space,
+.war-map__canvas {
+  position: absolute;
+  inset: 0;
+}
+
+/* Only the globe leaves room around the map; the flat map covers it. */
+.war-map__space {
+  background-color: #02040a;
+  background-size: 1024px 1024px;
+}
+/*
+ * Air catching light around the rim, brightest where it touches the globe. The
+ * disc faces the camera squarely as the globe does, so a tilted view turns both
+ * into the same ellipse: `spaceBackdrop` sets the angle and the size.
+ */
+.war-map__halo {
+  /* The rim, as a share of the disc: the rest is air. */
+  --rim: 84.75%;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 1000px;
+  height: 1000px;
+  margin: -500px 0 0 -500px;
+  background: radial-gradient(
+    closest-side,
+    rgb(120 190 255 / 56%) calc(var(--rim) * 0.995),
+    rgb(78 150 242 / 34%) calc(var(--rim) * 1.012),
+    rgb(56 122 222 / 19%) calc(var(--rim) * 1.035),
+    rgb(42 98 196 / 8%) calc(var(--rim) * 1.08),
+    transparent
+  );
+}
+
+/* MapLibre relaxes touch-action when one-finger panning is off, which would let the page scroll. */
+.war-map .maplibregl-canvas-container,
+.war-map .maplibregl-canvas {
+  touch-action: none;
+}
+/* Any key press after a click would count as focus-visible and frame the shot. */
+.war-map .maplibregl-canvas:focus-visible {
+  outline: none;
+}
+.war-map .maplibregl-canvas[data-key-focus] {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.app-frame[data-cinema] .war-map .maplibregl-canvas {
+  outline: none;
+}
+
+/* The tool decides the cursor over open map; markers keep their own. */
+.war-map[data-tool="country"] .maplibregl-canvas {
+  cursor: default;
+}
+.war-map[data-tool="brush"] .maplibregl-canvas,
+.war-map[data-tool="troops"] .maplibregl-canvas,
+.war-map[data-tool="stamp"] .maplibregl-canvas {
+  cursor: crosshair;
+}
+.war-map[data-grabbing] .maplibregl-canvas {
+  cursor: grab;
+}
+.war-map[data-grabbing] .maplibregl-canvas:active {
+  cursor: grabbing;
+}
+/* Keeps a resting pointer out of recordings. */
+.war-map[data-idle] .maplibregl-canvas {
+  cursor: none !important;
+}
+
+.war-map__credit {
+  position: absolute;
+  right: 8px;
+  bottom: 5px;
+  z-index: 1;
+  margin: 0;
+  /* Grows with the stage: it has to survive a downscaled recording. */
+  font-size: max(10px, 1.25cqmin);
+  line-height: 1.4;
+  color: rgb(255 255 255 / 80%);
+  text-shadow:
+    0 1px 2px rgb(0 0 0 / 90%),
+    0 0 4px rgb(0 0 0 / 70%);
+  pointer-events: none;
+}
+.war-map__credit[data-cinema] {
+  color: rgb(255 255 255 / 66%);
+}
+
+.brush-cursor {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+.brush-cursor path {
+  stroke-linejoin: round;
+}
+.brush-cursor__shade {
+  fill: none;
+  stroke: rgb(0 0 0 / 62%);
+  stroke-width: 4.5;
+}
+.brush-cursor__ring {
+  fill: currentColor;
+  fill-opacity: 0.1;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.brush-cursor--painting .brush-cursor__ring {
+  fill-opacity: 0;
+}
+.brush-cursor[data-erase] .brush-cursor__ring {
+  fill: #fff;
+  fill-opacity: 0.06;
+  stroke: #fff;
+  stroke-dasharray: 7 5;
+}
+
+.country-tooltip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  max-width: 240px;
+  padding: 6px 10px 7px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: var(--radius-control);
+  background: rgb(13 16 21 / 94%);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 45%);
+  line-height: 1.35;
+  pointer-events: none;
+}
+
+.map-failure {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--color-chrome-950);
+}
+.map-failure__body {
+  max-width: 420px;
+}

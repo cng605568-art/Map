@@ -1,0 +1,456 @@
+/*
+ * On-screen HUD. Every size is a multiple of --u, one design pixel on a
+ * 1920x1080 stage, so a clip has the same proportions at any window size.
+ * The cqw term is based on 1000 rather than 1920 so vertical video stays bold.
+ * Boxes are rounded to whole pixels: flag edges stay sharp, and text lands on the
+ * same pixel whether it is a label or an input.
+ */
+.hud {
+  /* The floor keeps small stages legible; it gives way only on the narrowest phones. */
+  --u: clamp(min(0.5px, 100cqw / 700), min(100cqh / 1080, 100cqw / 1000), 2.5px);
+  --edge: round(var(--u) * 28, 1px);
+  position: absolute;
+  top: var(--edge);
+  z-index: 10;
+  pointer-events: none;
+}
+
+/* A stroke that starts beside the HUD must be able to run underneath it. */
+.hud[data-painting] * {
+  pointer-events: none !important;
+}
+
+/* -------------------------------------------------------------- */
+/* Casualties                                                      */
+/* -------------------------------------------------------------- */
+
+.hud-casualties {
+  /* --k shrinks the rows once there are too many of them to fit. */
+  --k: 1;
+  left: var(--edge);
+  max-width: calc(100cqw - var(--edge) * 2);
+  padding: round(var(--u) * 14, 1px) round(var(--u) * 22, 1px) round(var(--u) * 20, 1px) round(var(--u) * 20, 1px);
+  border-radius: round(var(--u) * 5, 1px);
+}
+
+.hud-title {
+  font-size: calc(var(--u) * 31);
+  line-height: round(var(--u) * 37, 1px);
+  letter-spacing: -0.005em;
+}
+
+.hud-rows {
+  display: grid;
+  gap: round(var(--u) * var(--k) * 17, 1px);
+  margin-top: round(var(--u) * 10, 1px);
+}
+
+.hud-lead {
+  display: flex;
+  align-items: center;
+  gap: round(var(--u) * var(--k) * 16, 1px);
+}
+
+/* The key strip repeats the map's treatment: flat fill, bright edge. */
+.hud-flag {
+  position: relative;
+  display: flex;
+  flex: none;
+  height: round(var(--u) * var(--k) * 46, 1px);
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 75%),
+    0 calc(var(--u) * 3) calc(var(--u) * 9) rgb(0 0 0 / 55%);
+}
+.hud-flag-key {
+  width: max(4px, round(var(--u) * var(--k) * 8, 1px));
+  border: 1px solid;
+}
+.hud-flag-image {
+  position: relative;
+  width: round(var(--u) * var(--k) * 69, 1px);
+}
+/* Unlayered, so it wins over FlagImage's own inline-block. */
+.hud-flag-image > *,
+.hud-subflag > * {
+  display: block;
+}
+.hud-flag-image::after,
+.hud-subflag::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 34%);
+}
+
+.hud-count {
+  position: relative;
+  display: grid;
+  font-size: calc(var(--u) * var(--k) * 40);
+  /* Anything else is centred differently inside an input, one pixel off. */
+  line-height: normal;
+  letter-spacing: -0.012em;
+  white-space: nowrap;
+}
+/* Reserves the widest number of the project, so the panel never resizes mid-clip. */
+.hud-count::after {
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  content: attr(data-reserve);
+}
+
+/*
+ * Zero intrinsic width: allies fit the panel instead of stretching it. A long row
+ * gets slightly smaller flags rather than one stray flag on a second line.
+ */
+.hud-subflags {
+  --gap: round(var(--u) * var(--k) * 6, 1px);
+  --row: round(var(--u) * var(--k) * 23, 1px);
+  display: grid;
+  grid-template-columns: repeat(var(--per-line), minmax(0, round(var(--u) * var(--k) * 34, 1px)));
+  grid-auto-rows: var(--row);
+  align-items: center;
+  width: 0;
+  min-width: 100%;
+  gap: var(--gap);
+  margin-top: round(var(--u) * var(--k) * 8, 1px);
+}
+.hud-subflag {
+  position: relative;
+  max-height: var(--row);
+  aspect-ratio: 34 / 23;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 70%),
+    0 1px 3px rgb(0 0 0 / 60%);
+  animation: hud-subflag-in 260ms var(--ease-panel);
+}
+@keyframes hud-subflag-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+/* -------------------------------------------------------------- */
+/* Click to edit                                                   */
+/* -------------------------------------------------------------- */
+
+.hud-edit-button {
+  display: block;
+  pointer-events: auto;
+  cursor: text;
+  border-radius: 3px;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  text-shadow: inherit;
+}
+/* Spread shadow instead of padding: the affordance must not move the digits. */
+.hud-edit-button:hover {
+  background: rgb(255 255 255 / 12%);
+  box-shadow: 0 0 0 calc(var(--u) * 5) rgb(255 255 255 / 12%);
+}
+.hud-edit-button:focus-visible {
+  outline-offset: calc(var(--u) * 5);
+}
+
+.hud-edit-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  pointer-events: auto;
+}
+.hud-edit-field > * {
+  grid-area: 1 / 1;
+}
+.hud-edit-mirror {
+  overflow: hidden;
+  visibility: hidden;
+  white-space: pre;
+}
+/* Padding cancelled by margin: room for caret, stroke and shadow without a shift. */
+.hud-edit-input {
+  --pad: round(var(--u) * 8, 1px);
+  box-sizing: content-box;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  margin: calc(var(--pad) * -1);
+  padding: var(--pad);
+  border: 0;
+  border-radius: calc(3px + var(--u) * 5);
+  background: rgb(2 6 23 / 55%);
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  text-shadow: inherit;
+  outline: 2px solid var(--accent);
+  outline-offset: calc(var(--u) * -3);
+  caret-color: var(--accent);
+}
+.hud-edit-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: calc(var(--u) * -3);
+}
+.hud-edit-input[aria-invalid="true"] {
+  outline-color: #f87171;
+}
+.hud-edit-hint {
+  position: absolute;
+  top: calc(100% + var(--u) * 10);
+  z-index: 1;
+  width: max-content;
+  max-width: 280px;
+  padding: 4px 8px;
+  border: 1px solid rgb(248 113 113 / 60%);
+  border-radius: 4px;
+  background: var(--color-chrome-900);
+  color: var(--color-chrome-100);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: 0;
+  text-shadow: none;
+  -webkit-text-stroke: 0;
+  white-space: normal;
+}
+
+/* -------------------------------------------------------------- */
+/* Date                                                            */
+/* -------------------------------------------------------------- */
+
+.hud-datebox {
+  /* What the casualties panel leaves free. It measures itself: see CasualtiesPanel. */
+  --room: calc(100cqw - var(--casualties-width, 0px) - var(--edge) * 2 - var(--u) * 20);
+  --pip-width: min(round(var(--u) * 256, 1px), round(down, var(--room), 1px));
+  right: var(--edge);
+  display: flex;
+  max-width: min(56cqw, var(--room));
+  flex-direction: column;
+  align-items: flex-end;
+  gap: round(var(--u) * 16, 1px);
+}
+
+.hud-date {
+  position: relative;
+  color: #fff;
+  /* The caps keep it clear of the casualties panel on a phone held upright. */
+  font-size: min(var(--u) * 52, 6.4cqw, var(--room) / 5.6);
+  font-weight: 800;
+  font-stretch: 98%;
+  font-variant-numeric: tabular-nums;
+  line-height: normal;
+  letter-spacing: 0.002em;
+  text-align: right;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 0.155em #000;
+  text-shadow: 0 calc(var(--u) * 3) calc(var(--u) * 5) rgb(0 0 0 / 80%);
+}
+.hud-date-empty {
+  pointer-events: auto;
+  padding: 5px 10px;
+  border: 1px dashed rgb(255 255 255 / 35%);
+  border-radius: 4px;
+  background: rgb(2 6 23 / 45%);
+  color: rgb(255 255 255 / 75%);
+  font-size: 13px;
+  font-weight: 500;
+}
+.hud-date-empty:hover {
+  border-color: rgb(255 255 255 / 60%);
+  color: #fff;
+}
+
+/* -------------------------------------------------------------- */
+/* Picture in picture                                              */
+/* -------------------------------------------------------------- */
+
+/* 16rem x 10rem on a 1080p stage. */
+.hud-pip {
+  position: relative;
+  width: var(--pip-width);
+  height: round(var(--pip-width) * 0.625, 1px);
+  overflow: hidden;
+  background: #05070b;
+  animation: hud-pip-in 350ms ease-out;
+}
+.hud-pip[data-leaving] {
+  opacity: 0;
+  animation: hud-pip-out 350ms ease-in;
+}
+.hud-pip-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.hud-pip-image[data-motion="push"] {
+  animation: hud-pip-push 700ms var(--ease-panel);
+}
+.hud-pip-image[data-motion="cross"] {
+  animation:
+    hud-pip-in 350ms ease-out,
+    hud-pip-push 700ms var(--ease-panel);
+}
+.hud-pip-caption {
+  position: absolute;
+  inset: auto 0 0;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  padding: calc(var(--u) * 5) calc(var(--u) * 10) 0;
+  /* Not padding: the clamped third line would show through it. */
+  border-bottom: calc(var(--u) * 6) solid transparent;
+  background: rgb(2 6 23 / 78%);
+  color: #fff;
+  font-size: max(9px, calc(var(--u) * 16));
+  font-weight: 650;
+  line-height: 1.25;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 90%);
+  animation: hud-pip-in 350ms ease-out;
+}
+.hud-pip-caption[data-leaving] {
+  opacity: 0;
+  animation: hud-pip-out 350ms ease-in;
+}
+@keyframes hud-pip-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes hud-pip-out {
+  from {
+    opacity: 1;
+  }
+}
+@keyframes hud-pip-push {
+  from {
+    transform: scale(1.09);
+  }
+}
+
+.hud-pip-hit {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: 6px;
+  pointer-events: auto;
+}
+.hud-pip-hit:focus-visible {
+  outline-offset: -3px;
+}
+.hud-pip-label {
+  padding: 2px 7px;
+  border-radius: 3px;
+  background: rgb(2 6 23 / 80%);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.hud-pip-hit:is(:hover, :focus-visible, [aria-expanded="true"]) .hud-pip-label {
+  opacity: 1;
+}
+
+.hud-pip-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: var(--pip-width);
+  padding: 5px 10px;
+  border: 1px dashed rgb(255 255 255 / 35%);
+  border-radius: 4px;
+  background: rgb(2 6 23 / 45%);
+  color: rgb(255 255 255 / 75%);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: center;
+  pointer-events: auto;
+}
+.hud-pip-empty:hover {
+  border-color: rgb(255 255 255 / 60%);
+  color: #fff;
+}
+.hud-pip-empty[data-size="frame"] {
+  width: max(150px, calc(var(--u) * 256));
+  min-height: max(90px, calc(var(--u) * 160));
+  max-width: none;
+  border-radius: 0;
+  background: rgb(2 6 23 / 72%);
+  color: #fff;
+}
+.hud-pip-empty[data-tone="error"] {
+  border-color: rgb(248 113 113 / 75%);
+}
+.hud-pip-drop {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border: 2px dashed #fff;
+  background: rgb(2 6 23 / 70%);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* -------------------------------------------------------------- */
+/* Atmosphere: lives inside the map canvas container, under markers */
+/* -------------------------------------------------------------- */
+
+.atmosphere {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.atmosphere-clouds {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform-origin: 0 0;
+  will-change: transform, opacity;
+}
+/* The sky takes a moment to draw on a first visit; it drifts in instead of popping. */
+.atmosphere-clouds[data-ready] {
+  animation: clouds-in 1.6s ease-out;
+}
+@keyframes clouds-in {
+  from {
+    opacity: 0;
+  }
+}
+.atmosphere-lens {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(
+      ellipse 85% 30% at 50% -4%,
+      rgb(184 212 242 / 26%) 0%,
+      rgb(174 205 240 / 14%) 40%,
+      rgb(162 198 238 / 5%) 72%,
+      transparent 100%
+    ),
+    radial-gradient(
+      ellipse 78% 82% at 50% 50%,
+      transparent 58%,
+      rgb(5 11 26 / 12%) 74%,
+      rgb(4 9 22 / 34%) 90%,
+      rgb(3 7 18 / 56%) 108%,
+      rgb(2 5 14 / 70%) 125%
+    ),
+    radial-gradient(
+      circle at 50% 50%,
+      transparent 62%,
+      rgb(3 8 20 / 30%) 100%
+    );
+}

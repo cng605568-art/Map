@@ -1,0 +1,272 @@
+.timeline {
+  grid-area: dock;
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-top: 1px solid rgb(255 255 255 / 10%);
+  background: var(--color-chrome-900);
+  user-select: none;
+}
+
+.timeline__bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 40px;
+  padding: 0 8px;
+}
+.timeline__end {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-left: auto;
+}
+
+/* Late, so a morph that takes a blink does not flash a message. */
+.morph-note {
+  margin-right: 8px;
+  font-size: 13px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-chrome-400);
+  animation: morph-note-in 0.2s 0.5s backwards;
+}
+@keyframes morph-note-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* -------------------------------------------------------------- */
+/* Scrubber                                                        */
+/* -------------------------------------------------------------- */
+
+.scrubber {
+  --at: 0;
+  /* Below the middle, so the playhead's cap sits above the keyframes. */
+  --line: 15px;
+  height: 22px;
+  padding: 0 14px;
+  cursor: pointer;
+  touch-action: none;
+}
+.scrubber:focus-visible {
+  outline: none;
+}
+.scrubber:focus-visible .scrubber__head {
+  outline: 2px solid var(--accent);
+  outline-offset: 5px;
+  border-radius: 1px;
+}
+.scrubber[data-disabled] {
+  cursor: default;
+}
+.scrubber__track {
+  position: relative;
+  height: 100%;
+  container-type: inline-size;
+}
+.scrubber__track::before,
+.scrubber__fill {
+  content: "";
+  position: absolute;
+  inset: calc(var(--line) - 1.5px) 0 auto;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--color-chrome-600);
+}
+.scrubber[data-disabled] .scrubber__track::before {
+  background: var(--color-chrome-700);
+}
+.scrubber__fill {
+  background: var(--accent);
+  transform: scaleX(calc(var(--at) / 100));
+  transform-origin: left;
+}
+/* Diamonds, as in every keyframe editor. The ring cuts them out of the track. */
+.scrubber__key {
+  position: absolute;
+  top: var(--line);
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  rotate: 45deg;
+  border-radius: 1px;
+  background: var(--color-chrome-300);
+  box-shadow: 0 0 0 2px var(--color-chrome-900);
+}
+.scrubber__key[data-active] {
+  background: #fff;
+}
+.scrubber__head {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -1px;
+  width: 2px;
+  background: #fff;
+  transform: translateX(calc(var(--at) * 1cqw));
+}
+.scrubber__head::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 11px;
+  height: 10px;
+  translate: -50%;
+  background: #fff;
+  clip-path: polygon(0 0, 100% 0, 100% 45%, 50% 100%, 0 45%);
+}
+
+/* -------------------------------------------------------------- */
+/* Keyframe strip                                                  */
+/* -------------------------------------------------------------- */
+
+.kf-strip {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  height: 78px;
+  padding: 2px 12px 0;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  touch-action: pan-x;
+}
+.kf-list {
+  display: flex;
+  flex: none;
+}
+.kf-item {
+  position: relative;
+  flex: none;
+}
+.kf-item[data-dragging] {
+  z-index: 2;
+}
+.kf-item[data-dragging] .kf-chip {
+  background: var(--color-chrome-800);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 60%);
+  cursor: grabbing;
+}
+
+.kf-chip {
+  position: relative;
+  display: block;
+  width: 100px;
+  border-radius: var(--radius-control);
+  text-align: left;
+}
+.kf-chip:focus-visible {
+  outline-offset: 0;
+}
+.kf-thumb {
+  display: block;
+  width: 100px;
+  height: 56px;
+  border: 2px solid transparent;
+  border-radius: var(--radius-control);
+  background: var(--color-chrome-800);
+  background-clip: padding-box;
+}
+.kf-chip:hover .kf-thumb {
+  border-color: var(--color-chrome-600);
+}
+.kf-chip[aria-current] .kf-thumb {
+  border-color: #fff;
+}
+.kf-chip__modified {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--color-chrome-900);
+}
+.kf-chip__caption {
+  display: flex;
+  gap: 6px;
+  padding: 1px 2px 0;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--color-chrome-300);
+}
+.kf-chip[aria-current] .kf-chip__caption {
+  color: #fff;
+}
+.kf-chip__number {
+  color: var(--color-chrome-400);
+  font-variant-numeric: tabular-nums;
+}
+
+.kf-gap {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 56px;
+  background: linear-gradient(var(--color-chrome-700), var(--color-chrome-700)) center / 100% 1px
+    no-repeat;
+}
+.kf-gap__field {
+  width: 38px;
+  height: 22px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: var(--color-chrome-900);
+  text-align: center;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-chrome-300);
+}
+.kf-gap__field:hover {
+  border-color: var(--color-chrome-600);
+  color: #fff;
+}
+.kf-gap__field:focus {
+  outline: none;
+  border-color: var(--accent);
+  background: var(--color-chrome-950);
+  color: #fff;
+}
+
+/* Where a dragged keyframe will land. */
+.kf-line {
+  position: absolute;
+  top: 2px;
+  z-index: 3;
+  width: 3px;
+  height: 74px;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--color-chrome-900);
+  pointer-events: none;
+}
+
+.kf-empty,
+.kf-hint {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--color-chrome-300);
+}
+.kf-empty {
+  display: grid;
+  align-content: center;
+  height: 78px;
+  padding: 0 16px 8px;
+}
+.kf-hint {
+  flex: none;
+  padding: 18px 16px 0;
+}
+
+/* The keyframe tools need the room more. */
+@media (max-width: 1099.98px) {
+  .morph-note {
+    display: none;
+  }
+}

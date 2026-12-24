@@ -1,0 +1,237 @@
+/* Inspector column, and the sheet it turns into below 900px (NARROW_QUERY). */
+
+.inspector {
+  width: 288px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.inspector input {
+  user-select: text;
+  -webkit-user-select: text;
+}
+/*
+ * Sections are as wide as the panel, whether or not it scrolls: the scrollbar lies
+ * over their right margin instead of squeezing every field when a faction is
+ * opened. Clipped here, or the panel could be scrolled sideways by that much.
+ */
+.inspector-body {
+  overflow-x: clip;
+}
+.inspector-body > section {
+  width: 287px;
+}
+.inspector-header,
+.inspector-toggle {
+  display: none;
+}
+
+/* Room for the tallest tool, so the faction list below never jumps when tools change. */
+@media (min-width: 900px) {
+  .tool-options {
+    min-height: 240px;
+  }
+}
+
+/* The dock as it first opens, before its own code has arrived. */
+.dock-skeleton {
+  height: calc(141px + env(safe-area-inset-bottom));
+}
+@media (max-width: 899.98px) {
+  .dock-skeleton {
+    height: calc(63px + env(safe-area-inset-bottom));
+  }
+}
+
+/* Centres a label on its field even when an error message makes the row taller. */
+.field-label {
+  line-height: 32px;
+}
+
+.rail {
+  width: 48px;
+}
+/* A wider ring would be cut off by the edges of the rail. */
+.rail button:focus-visible {
+  outline-offset: 1px;
+}
+/* The tool in hand is the brightest thing in the rail. */
+.rail [role="radio"][aria-checked="true"] {
+  background: #fff;
+  color: var(--color-chrome-950);
+}
+.rail-group {
+  display: grid;
+  grid-template-columns: repeat(var(--rail-columns, 1), 40px);
+  justify-content: center;
+  gap: 4px;
+}
+/* A phone on its side: spend width, which it has, instead of height. */
+@media (max-height: 480px) {
+  .rail {
+    --rail-columns: 2;
+    width: 92px;
+  }
+}
+
+/* The rail still scrolls on very short windows; a scrollbar would eat a third of it. */
+.rail-scroll {
+  scrollbar-width: none;
+}
+.rail-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* -------------------------------------------------------------- */
+/* Factions                                                        */
+/* -------------------------------------------------------------- */
+
+@media (hover: hover) {
+  .faction-row:hover {
+    background: rgb(255 255 255 / 4%);
+  }
+}
+.faction-row.is-active {
+  background: color-mix(in srgb, var(--faction-border) 15%, transparent);
+}
+
+/* A scrap of territory: the fill inside its own bright frontline. */
+.faction-chip {
+  flex: none;
+  width: 10px;
+  height: 18px;
+  border: 2px solid var(--faction-border);
+  border-radius: 2px;
+  background: var(--faction-fill);
+  /* Keeps a black or navy faction visible on the panel. */
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 16%);
+}
+
+.color-swatch:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Opening "all flags" must not lay out 256 images at once. */
+.flag-cell {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 66px;
+}
+
+/* -------------------------------------------------------------- */
+/* Pointer-specific copy and target sizes                          */
+/* -------------------------------------------------------------- */
+
+.touch-only {
+  display: none;
+}
+
+@media (hover: none) {
+  .mouse-only {
+    display: none;
+  }
+  .touch-only {
+    display: revert;
+  }
+  dl.touch-only {
+    display: grid;
+  }
+}
+
+@media (pointer: coarse) {
+  .inspector :is(button, select) {
+    min-height: 40px;
+  }
+  .inspector .field-label {
+    line-height: 40px;
+  }
+  .inspector [role="switch"] {
+    align-items: center;
+  }
+  .inspector [aria-label^="Remove"] {
+    min-width: 48px;
+  }
+  .inspector .color-swatch {
+    width: 40px;
+    height: 40px;
+    /* The picker inside fills the padding box, so the border would cost it two pixels. */
+    border: 0;
+  }
+  .inspector .row-action {
+    min-width: 40px;
+  }
+  .menu-row {
+    min-height: 44px;
+  }
+}
+
+/* -------------------------------------------------------------- */
+/* Narrow screens                                                  */
+/* -------------------------------------------------------------- */
+
+@media (max-width: 899.98px) {
+  .inspector-toggle {
+    display: inline-grid;
+  }
+  .inspector-header {
+    display: flex;
+    flex: none;
+    height: 44px;
+  }
+  .inspector-body > section {
+    width: 100vw;
+  }
+
+  /* Phone in portrait: over the dock, leaving the upper half of the map in view. */
+  .inspector {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 30;
+    width: auto;
+    height: min(58dvh, 560px);
+    border-top: 1px solid rgb(255 255 255 / 15%);
+    border-left: 0;
+    box-shadow: 0 -12px 32px rgb(0 0 0 / 45%);
+    padding-bottom: env(safe-area-inset-bottom);
+    /* Hidden rather than merely off screen, so it cannot take focus. */
+    visibility: hidden;
+    transform: translateY(100%);
+    transition:
+      transform 220ms var(--ease-panel, ease-out),
+      visibility 0s 220ms;
+  }
+  .inspector[data-open] {
+    visibility: visible;
+    transform: none;
+    transition:
+      transform 220ms var(--ease-panel, ease-out),
+      visibility 0s;
+  }
+}
+
+/* Toasts step up to stay readable above the sheet. */
+@media (max-width: 599.98px) {
+  .inspector[data-open] ~ .toaster {
+    position: fixed;
+    inset: auto 0 min(58dvh, 560px);
+  }
+}
+
+/* Tablets and phones on their side have width to spare but no height. */
+@media (min-width: 600px) and (max-width: 899.98px) {
+  .inspector-body > section {
+    width: 319px;
+  }
+  .inspector {
+    inset: 0 0 0 auto;
+    width: calc(320px + env(safe-area-inset-right));
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) 0;
+    height: auto;
+    border-top: 0;
+    border-left: 1px solid rgb(255 255 255 / 15%);
+    box-shadow: -12px 0 32px rgb(0 0 0 / 45%);
+    transform: translateX(100%);
+  }
+  .inspector[data-open] ~ .toaster {
+    margin-right: 320px;
+  }
+}

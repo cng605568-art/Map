@@ -1,0 +1,298 @@
+@import "tailwindcss";
+
+/*
+ * Editor chrome borrows from a video editor's program monitor: near-black, flat,
+ * hairline-separated, small radii. The one colour in it is --accent, which is
+ * always the active faction's border colour, so the UI tells you whose land you
+ * are about to paint. useAppLifecycle sets it.
+ */
+@theme {
+  --font-sans: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+
+  --color-chrome-950: #07090c;
+  --color-chrome-900: #0d1015;
+  --color-chrome-850: #13171d;
+  --color-chrome-800: #1a1f27;
+  --color-chrome-700: #262d37;
+  --color-chrome-600: #3a4350;
+  --color-chrome-400: #8a95a5;
+  --color-chrome-300: #aeb7c4;
+  --color-chrome-100: #e8ecf1;
+  --color-accent: var(--accent);
+
+  --radius-control: 4px;
+  --radius-panel: 6px;
+
+  --ease-panel: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+:root {
+  --accent: #ff4d4d;
+  color-scheme: dark;
+}
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+    background: var(--color-chrome-950);
+    color: var(--color-chrome-100);
+    /* Whole pixels: 13px at a relative 1.5 lands on halves and sits high in every row. */
+    line-height: 20px;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  [role="button"],
+  select,
+  summary {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-chrome-600) transparent;
+  }
+}
+
+/* White HUD text that has to survive snow, sand and ocean behind it. */
+@utility hud-text {
+  color: #fff;
+  font-weight: 800;
+  font-stretch: 96%;
+  font-variant-numeric: tabular-nums;
+  text-shadow:
+    0 2px 4px rgb(0 0 0 / 95%),
+    0 0 2px rgb(0 0 0 / 90%),
+    0 0 14px rgb(0 0 0 / 45%);
+}
+
+@utility glass {
+  background: rgb(2 6 23 / 70%);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgb(255 255 255 / 25%);
+}
+
+/* -------------------------------------------------------------- */
+/* App frame                                                       */
+/* -------------------------------------------------------------- */
+
+.app-frame {
+  display: grid;
+  width: 100%;
+  height: 100dvh;
+  /* Clip, not hidden: nothing may scroll the frame, not even focus moving to a far control. */
+  overflow: clip;
+  /* The dock pads its own lower edge, so its colour reaches the bottom of the screen. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  background: var(--color-chrome-900);
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "top top top"
+    "rail stage inspector"
+    "dock dock dock";
+}
+/* A recording gets the whole screen, notch included. */
+.app-frame[data-cinema] {
+  padding: 0;
+}
+
+/* The HUD scales with the stage, so a clip looks the same at any window size. */
+.stage {
+  grid-area: stage;
+  position: relative;
+  overflow: hidden;
+  container: stage / size;
+  background: #05070b;
+}
+
+/* Shares the stage's cell but not its containment, so it is never clipped or scaled. */
+.toaster {
+  grid-area: stage;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  align-self: end;
+  justify-self: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 0 12px 12px;
+  pointer-events: none;
+}
+/* Nothing may stray into a recording. */
+.app-frame[data-cinema] .toaster {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* -------------------------------------------------------------- */
+/* Controls                                                        */
+/* -------------------------------------------------------------- */
+
+.slider {
+  appearance: none;
+  width: 100%;
+  height: 18px;
+  background: transparent;
+  cursor: pointer;
+}
+.slider:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+.slider:focus-visible {
+  outline-offset: 1px;
+  border-radius: var(--radius-control);
+}
+/* Taller to catch a finger; the margin keeps the layout where it was. */
+@media (pointer: coarse) {
+  .slider {
+    height: 40px;
+    margin-block: -11px;
+  }
+}
+.slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    var(--accent) var(--fill, 0%),
+    var(--color-chrome-600) var(--fill, 0%)
+  );
+}
+.slider::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(
+    to right,
+    var(--accent) var(--fill, 0%),
+    var(--color-chrome-600) var(--fill, 0%)
+  );
+}
+.slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 60%);
+}
+.slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 60%);
+}
+
+.tooltip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 70;
+  max-width: 260px;
+  padding: 4px 8px;
+  border: 1px solid rgb(255 255 255 / 15%);
+  border-radius: var(--radius-control);
+  background: var(--color-chrome-800);
+  color: var(--color-chrome-100);
+  font-size: 12px;
+  line-height: 16px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 45%);
+  pointer-events: none;
+}
+
+/* -------------------------------------------------------------- */
+/* Phones                                                          */
+/* -------------------------------------------------------------- */
+
+/*
+ * iOS zooms the page into any field smaller than 16px and never zooms back out,
+ * which strands an app that fills the screen. Fields squeezed in among other
+ * things only grow while they are in use. HUD fields copy the size of the text
+ * they replace, so there the wrapper grows with its hidden twin.
+ */
+@media (pointer: coarse) {
+  input:not([type="range"], [type="color"], .hud-edit-input, .kf-gap__field, .project-name__input),
+  :is(.kf-gap__field, .project-name__input):focus,
+  .project-name:focus-within .project-name__sizer,
+  select {
+    font-size: 16px;
+  }
+  .hud .hud-edit-field {
+    font-size: max(16px, 1em);
+  }
+}
+
+/* Finger-sized buttons only fit across a narrow dock with the gaps closed up. */
+@media (pointer: coarse) and (max-width: 419.98px) {
+  .app-frame .timeline__bar {
+    gap: 4px;
+    padding-inline: 4px;
+  }
+  .timeline__bar > div,
+  .timeline__bar [role="group"],
+  .timeline__bar [role="group"] > span {
+    gap: 1px;
+  }
+}
+@media (pointer: coarse) and (max-width: 379.98px) {
+  .app-frame .timeline__bar {
+    gap: 2px;
+    padding-inline: 2px;
+  }
+  .timeline__bar button[aria-label] {
+    width: 36px;
+  }
+}
+
+/* -------------------------------------------------------------- */
+/* Windows high contrast                                           */
+/* -------------------------------------------------------------- */
+
+/* It drops every background, which is how the panels show what is selected. */
+@media (forced-colors: active) {
+  [role="radio"][aria-checked="true"],
+  button[aria-pressed="true"] {
+    background: Highlight !important;
+    color: HighlightText !important;
+    forced-color-adjust: none;
+  }
+  button[aria-pressed="true"] span {
+    color: inherit;
+  }
+  .slider,
+  .faction-chip,
+  .color-swatch {
+    forced-color-adjust: none;
+  }
+}

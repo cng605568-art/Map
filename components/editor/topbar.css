@@ -1,0 +1,242 @@
+/* -------------------------------------------------------------- */
+/* Top bar                                                         */
+/* -------------------------------------------------------------- */
+
+.topbar {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.topbar-wordmark {
+  font-size: 13px;
+  font-weight: 650;
+  font-stretch: 104%;
+  white-space: nowrap;
+}
+
+/*
+ * Only the Cinema button may be solid white. A map layer that is merely on gets
+ * a line in the accent, so the one primary action stays the brightest thing here.
+ */
+.topbar button[aria-pressed="false"] {
+  color: rgb(255 255 255 / 46%);
+}
+.topbar button[aria-pressed="false"]:hover {
+  color: #fff;
+}
+.topbar button[aria-pressed="true"] {
+  position: relative;
+  background: transparent;
+  color: #fff;
+}
+.topbar button[aria-pressed="true"]:hover {
+  background: rgb(255 255 255 / 10%);
+}
+.topbar button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  right: 9px;
+  bottom: 3px;
+  left: 9px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+/* -------------------------------------------------------------- */
+/* Project name: a text field that is exactly as wide as its text  */
+/* -------------------------------------------------------------- */
+
+.project-name {
+  display: inline-grid;
+  flex: 0 1 auto;
+  min-width: 48px;
+  max-width: 360px;
+}
+.project-name__sizer,
+.project-name__input {
+  grid-area: 1 / 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  font-size: 13px;
+}
+.project-name__sizer {
+  overflow: hidden;
+  visibility: hidden;
+  white-space: pre;
+}
+.project-name__input {
+  width: 100%;
+  background: transparent;
+  color: var(--color-chrome-300);
+  text-overflow: ellipsis;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.project-name__input:hover {
+  border-color: rgb(255 255 255 / 25%);
+  color: #fff;
+}
+.project-name__input:focus {
+  border-color: var(--accent);
+  outline: none;
+  background: var(--color-chrome-950);
+  color: #fff;
+}
+
+/* -------------------------------------------------------------- */
+/* Buttons                                                         */
+/* -------------------------------------------------------------- */
+
+.topbar-file {
+  padding-inline: 8px;
+}
+.topbar-file__label {
+  display: none;
+}
+.topbar-cinema__key {
+  margin-left: 2px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  color: rgb(7 9 12 / 64%);
+}
+
+@media (min-width: 1240px) {
+  .topbar-file__label {
+    display: inline;
+  }
+}
+@media (max-width: 1099.98px) {
+  .topbar-wordmark {
+    display: none;
+  }
+}
+@media (hover: none) {
+  .topbar-cinema__key {
+    display: none;
+  }
+}
+@media (max-width: 599.98px) {
+  .topbar-cinema__rest,
+  .topbar-cinema__key {
+    display: none;
+  }
+}
+
+.topbar-menu__item {
+  height: 32px;
+}
+
+@media (pointer: coarse) {
+  /* Icons alone, whatever the width: a labelled row of 40px targets does not fit. */
+  .topbar .topbar-file {
+    width: 40px;
+    padding: 0;
+  }
+  .topbar .topbar-file__label {
+    display: none;
+  }
+  .project-name__sizer,
+  .project-name__input {
+    height: 40px;
+  }
+  .topbar-menu__item {
+    height: 44px;
+  }
+  .topbar-menu [role="switch"] {
+    padding-block: 10px;
+  }
+}
+
+/* -------------------------------------------------------------- */
+/* Dialogs                                                         */
+/* -------------------------------------------------------------- */
+
+.shortcut-groups {
+  columns: 2;
+  column-gap: 32px;
+  margin-bottom: -12px;
+}
+.shortcut-groups > section {
+  break-inside: avoid;
+  padding-bottom: 20px;
+}
+@media (max-width: 599.98px) {
+  .shortcut-groups {
+    columns: 1;
+  }
+}
+
+/* -------------------------------------------------------------- */
+/* Dropping a project file                                         */
+/* -------------------------------------------------------------- */
+
+.project-drop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--accent);
+  background: rgb(7 9 12 / 84%);
+  pointer-events: none;
+}
+.project-drop p {
+  font-size: 18px;
+  font-weight: 600;
+  color: #fff;
+}
+
+/* -------------------------------------------------------------- */
+/* Cinema mode                                                     */
+/* -------------------------------------------------------------- */
+
+.cinema-exit {
+  position: fixed;
+  top: calc(8px + env(safe-area-inset-top));
+  right: calc(8px + env(safe-area-inset-right));
+  z-index: 50;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid rgb(255 255 255 / 22%);
+  border-radius: var(--radius-control);
+  background: rgb(7 9 12 / 88%);
+  color: var(--color-chrome-100);
+  font-size: 13px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms ease-out;
+}
+.cinema-exit[data-visible],
+.cinema-exit:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: hover) {
+  .cinema-exit:hover {
+    background: var(--color-chrome-800);
+  }
+}
+@media (pointer: coarse) {
+  .cinema-exit {
+    height: 44px;
+    padding: 0 14px;
+  }
+}
+
+html[data-cursor-idle],
+html[data-cursor-idle] * {
+  cursor: none !important;
+}
+
+/* A recording must not start with a focus ring around the whole map. */
+.app-frame[data-cinema] .maplibregl-canvas:focus-visible {
+  outline: none !important;
+}
