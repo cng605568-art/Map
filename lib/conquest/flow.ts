@@ -3,6 +3,9 @@ import type { WarFilm } from "./types";
 /** Weights of a square's own cell and the two beyond on either side. */
 const KERNEL = [1 / 16, 4 / 16, 6 / 16, 4 / 16, 1 / 16] as const;
 const REACH = 2;
+/** How long a square takes to change hands, in seconds either side of its moment. */
+const SPREAD_SECONDS = 0.55;
+const MIN_SPREAD_TICKS = 3.2;
 
 /** Squares that need drawing again, per home. `right` and `bottom` are included. */
 export interface DirtyRect {
@@ -17,6 +20,12 @@ function ease(u: number): number {
   if (u <= -1) return 0;
   if (u >= 1) return 1;
   return 0.5 + (15 / 16) * (u - (2 * u * u * u) / 3 + u ** 5 / 5);
+}
+
+/** Ticks either side of its moment that a square takes to change hands. */
+export function spreadOf(film: Pick<WarFilm, "ticks" | "seconds">): number {
+  const ticks = film.ticks[film.ticks.length - 1] ?? 1;
+  return Math.max(MIN_SPREAD_TICKS, (ticks * SPREAD_SECONDS) / Math.max(1, film.seconds));
 }
 
 /** What every moment of a war has in common. */

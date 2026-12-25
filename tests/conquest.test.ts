@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import type { Position } from "geojson";
 import { describe, expect, it } from "vitest";
-import { planBatches, spreadOf } from "@/components/map/tools/conquestLayer";
+import { planBatches } from "@/components/map/tools/conquestLayer";
 import { Atlas } from "@/lib/battle/atlas";
 import { runBattle } from "@/lib/battle/director";
 import { Curve } from "@/lib/conquest/curve";
-import { WarMap, WarMoment } from "@/lib/conquest/flow";
+import { spreadOf, WarMap, WarMoment } from "@/lib/conquest/flow";
 import { toMesh, worldX, worldY } from "@/lib/conquest/mesh";
 import { pacedShare } from "@/lib/conquest/pace";
 import type { Mesh } from "@/lib/conquest/types";

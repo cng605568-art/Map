@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { getCloudTile } from "@/components/hud/cloudTexture";
 import { BATTLE_ICONS } from "@/components/map/BattleIcons";
+import { paintSprite } from "@/components/map/units/drawUnits";
 import { flagUrl } from "@/lib/utils";
 import type { Faction, Flag, Keyframe, StampKind } from "@/types/war";
 
@@ -16,6 +17,8 @@ export const STAMP_MARGIN = 0.1;
 
 export interface Artwork {
   flags: ReadonlyMap<string, CanvasImageSource & { width: number; height: number }>;
+  /** The same flags, small and ready for the units in the field. */
+  units: ReadonlyMap<string, HTMLCanvasElement>;
   stamps: ReadonlyMap<StampKind, HTMLCanvasElement>;
   clouds: HTMLCanvasElement;
 }
@@ -97,6 +100,8 @@ async function drawStamp(kind: StampKind): Promise<HTMLCanvasElement> {
 export async function loadArtwork(
   factions: readonly Faction[],
   keyframes: readonly Keyframe[],
+  /** Flags of the armies along the fronts. */
+  armies: readonly Flag[],
 ): Promise<Artwork> {
   const wanted = new Map<string, Flag>();
   const want = (flag: Flag | null | undefined) => {
@@ -104,6 +109,7 @@ export async function loadArtwork(
   };
   const kinds = new Set<StampKind>();
   for (const faction of factions) want(faction.flag);
+  for (const flag of armies) want(flag);
   for (const { scene } of keyframes) {
     for (const flag of Object.values(scene.allies).flat()) want(flag);
     want(scene.headline?.flag);
@@ -116,6 +122,7 @@ export async function loadArtwork(
   ]);
   return {
     flags: new Map(flags.flatMap(([key, image]) => (image ? [[key, image] as const] : []))),
+    units: new Map(flags.map(([key, image]) => [key, paintSprite(image)])),
     stamps: new Map(stamps),
     clouds,
   };

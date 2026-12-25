@@ -12,8 +12,10 @@ import { CloudDrift, cloudOpacity, cloudScale, cloudTileSize } from "@/component
 import { CLOUD_TILE_SIZE } from "@/components/hud/cloudTexture";
 import { SIDE_ON } from "@/components/map/markers/MarkerEditors";
 import { counterSizePx, stampSizePx } from "@/components/map/markers/markerMath";
-import { createSpacePainter, isBehindGlobe } from "@/components/map/tools/spaceBackdrop";
+import { createSpacePainter } from "@/components/map/tools/spaceBackdrop";
 import { getStageZoomOffset } from "@/components/map/tools/stageFraming";
+import { drawUnits, locate } from "@/components/map/units/drawUnits";
+import { conquestStage } from "@/lib/conquest/stage";
 import { SATELLITE_ATTRIBUTION } from "@/lib/constants";
 import { formatCount } from "@/lib/utils";
 import type {
@@ -128,6 +130,7 @@ export class FramePainter {
     pen.imageSmoothingQuality = "high";
     this.paintGround();
     if (this.options.settings.showAtmosphere) this.paintSky(seconds);
+    this.paintUnits();
     this.paintStamps(scene.stamps, seconds);
     this.paintCounters(scene.troops);
     this.panel.paint(pen, scene);
@@ -184,11 +187,25 @@ export class FramePainter {
   /** Where a place is in the picture, or null when it is round the back of the globe. */
   private locate(place: LngLat): [x: number, y: number] | null {
     const { map, settings } = this.options;
-    if (settings.projection === "globe" && isBehindGlobe(map, place)) return null;
-    // The copy of the world that is in view, for wars across the date line.
-    const turn = Math.round((map.getCenter().lng - place[0]) / 360) * 360;
-    const { x, y } = map.project([place[0] + turn, place[1]]);
-    return [x * PER_STAGE_PX, y * PER_STAGE_PX];
+    const at = locate(map, settings.projection, place);
+    return at && [at.x * PER_STAGE_PX, at.y * PER_STAGE_PX];
+  }
+
+  private paintUnits(): void {
+    const { frame } = conquestStage.getState();
+    if (!frame || !("units" in frame)) return;
+    const { pen } = this;
+    const { map, settings, artwork } = this.options;
+    pen.save();
+    pen.scale(PER_STAGE_PX, PER_STAGE_PX);
+    drawUnits(
+      pen,
+      map,
+      settings.projection,
+      frame.units,
+      (flag) => artwork.units.get(flagKey(flag)) ?? null,
+    );
+    pen.restore();
   }
 
   private paintStamps(stamps: readonly BattleStamp[], seconds: number): void {

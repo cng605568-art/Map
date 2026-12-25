@@ -18,6 +18,7 @@ Everything runs in the browser. There is no server, account or database. Your pr
 - Keyframe timeline with scrubbing, looping, 1x, 2x and 4x speed, and a duration for each transition
 - Undo and redo for up to 100 steps
 - Battle mode: two countries, or up to six alliances of any size, fight a war you watch and can edit afterwards
+- Armies in battles are small national flags, lined up along the whole front on both sides
 - One switch turns a battle into a 16:9 MP4 video, ready to download
 - Works on phones and tablets by touch, upright or sideways
 - Autosave in the browser, and project files you can save, open or drop onto the window
@@ -60,6 +61,8 @@ Switch from Editor to Battle at the top. Your project waits in the editor meanwh
 2. **Armies: Real** sizes them by population and economy, so the favourite usually wins. **Even** gives every side the same army.
 3. Start the battle. You can pause, scrub, change the speed and read the war log beside the map. Every battle is different.
 4. At the end: **Rematch** fights it again, **Full screen** plays it in cinema mode, and **Edit it** opens it in the editor as a normal project with keyframes.
+
+**Armies.** Small flags along the front are the units: they line up on both sides, march with it, and leave when their country surrenders. In an alliance every country fights under its own flag. They are there while a battle is shown and in its video, not after **Edit it**.
 
 **Videos.** Switch on **Create video** before you start, and the battle turns into a 16:9 video by itself. When it is done you can watch it and press **Download video**. A battle you have already watched can be made into one from its result, with **Create 16:9 video**. Choose 1080p or 720p, and 60 or 30 frames a second. Making one takes a while, longer at 60 frames a second and on a phone; keep the page open. It works in Chrome, Edge and other browsers with WebCodecs. Videos have no sound.
 
@@ -149,7 +152,7 @@ The app is Next.js, React and TypeScript, with MapLibre GL for the map, Zustand 
 
 **Videos.** `lib/video/` makes them on the device, one frame after the other, so a slow phone needs longer but gets the same smooth file. For every frame it moves the film on by exactly one step, waits until no satellite tile is missing, draws the map at the size of the video, and paints the clouds, counters, stamps and the display over it on a canvas (`painter.ts`). The browser's own encoder writes the frames (WebCodecs, through [Mediabunny](https://mediabunny.dev)). `format.ts` lists what is tried: H.264 first, and also at 1792 x 1008, because encoders in many phones only take multiples of 16. Whatever the screen looks like, the same war is directed once more for a wide picture.
 
-**Battles.** `lib/battle/` fights a war on a grid of about 11,000 cells in a worker of its own: pressure along the fronts, terrain, offensives, landings, encirclements, falling capitals and surrender. `director.ts` turns that into ordinary keyframes, with exact borders cut from the country shapes, a camera that follows the news, counters, stamps and headlines, so the result can be edited like any other project. While it is watched, the moving fronts come straight from the simulation (`film.ts`), which knows when every square of land fell, and counters follow their front (`tracks.ts`). The same seed gives the same war.
+**Battles.** `lib/battle/` fights a war on a grid of about 11,000 cells in a worker of its own: pressure along the fronts, terrain, offensives, landings, encirclements, falling capitals and surrender. `director.ts` turns that into ordinary keyframes, with exact borders cut from the country shapes, a camera that follows the news, counters, stamps and headlines, so the result can be edited like any other project. While it is watched, the moving fronts come straight from the simulation (`film.ts`), which knows when every square of land fell, counters follow their front (`tracks.ts`), and every flag is a unit that holds a place on it (`units.ts`). The same seed gives the same war.
 
 **Where things are**
 

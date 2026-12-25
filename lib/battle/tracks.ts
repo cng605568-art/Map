@@ -1,9 +1,9 @@
-import { counterSizePx, frontOffsetEm } from "@/components/map/markers/markerMath";
-import { Curve } from "@/lib/conquest/curve";
+import { counterSizePx, counterWidthEm, frontOffsetEm } from "@/components/map/markers/markerMath";
+import { Curve, smoothed } from "@/lib/conquest/curve";
 import type { Track } from "@/lib/conquest/types";
-import type { BattleStamp, StampKind, TroopMarker } from "@/types/war";
+import type { BattleStamp, TroopMarker } from "@/types/war";
 import { type Grid, mercatorY } from "./grid";
-import { type Axis, Layout } from "./markers";
+import { type Axis, Layout, NUMBER_GAP } from "./markers";
 import { type Frame, pixelsPerUnit, type Shot } from "./shots";
 import type { War, WarSnapshot } from "./war";
 
@@ -29,8 +29,6 @@ const PLACE_SIGMA = 1.6;
 const TURN_SIGMA = 3.6;
 /** Numbers stand no steeper than this. The limit for hand-placed ones is 60. */
 const STEEPEST = 46;
-/** Stamps that belong to a front, as opposed to a place or a voyage. */
-const ON_THE_FRONT: ReadonlySet<StampKind> = new Set(["tank", "clash", "artillery", "infantry"]);
 
 export interface Staged {
   axes: readonly Axis[];
@@ -38,6 +36,25 @@ export interface Staged {
   stamps: readonly BattleStamp[];
   shot: Shot;
 }
+
+type Path = Pick<Track<unknown>, "start" | "step" | "samples">;
+
+/** Part of something on the map, in ems of a counter from its middle. */
+interface Disc {
+  x: number;
+  y: number;
+  r: number;
+}
+
+/** Where a number looks for the enemy around each of its letters, in ems. */
+const CLEARANCE = [
+  [0.55, 0],
+  [-0.55, 0],
+  [0, 0.7],
+  [0, -0.7],
+] as const;
+/** Things further away than this many ems cannot touch. */
+const NEARBY = 14;
 
 interface FrontSpot {
   x: number;
@@ -87,7 +104,45 @@ export class TrackMaker {
         this.counters(`${id}-${side}`, side, side === a ? -1 : 1, ride),
       );
     });
-    return [...riding, ...this.armies([...axes.keys()])];
+    return this.keepApart([...riding, ...this.armies([...axes.keys()])]);
+  }
+
+  /** Takes out whatever would run into another number on its way. The longest stay. */
+  private keepApart(tracks: Track<TroopMarker>[]): Track<TroopMarker>[] {
+    const placed: Path[] = [];
+    return [...tracks]
+      .sort((p, q) => lasts(q) - lasts(p))
+      .flatMap((track) => {
+        const isClear = Array.from({ length: track.samples.length / STRIDE }, (_, i) => {
+          const at = track.start + i * track.step;
+          const here = track.samples.subarray(i * STRIDE, (i + 1) * STRIDE);
+          const perEm = 1 / this.emAt(at);
+          const own = counterDiscs(here);
+          return placed.every((other) => {
+            const there = sampleAt(other, at);
+            if (!there) return true;
+            const dx = (there[0]! - here[0]!) * perEm;
+            const dy = (there[1]! - here[1]!) * perEm;
+            if (Math.hypot(dx, dy) > NEARBY) return true;
+            return counterDiscs(there).every((b) =>
+              own.every((a) => Math.hypot(dx + b.x - a.x, dy + b.y - a.y) > a.r + b.r),
+            );
+          });
+        });
+        // A little early and a little late, so that it is gone by the time they would touch.
+        const isShown = isClear.map((_, i) =>
+          isClear.slice(Math.max(0, i - 1), i + 2).every(Boolean),
+        );
+        const parts = this.cut(track, isShown, "~");
+        placed.push(...parts);
+        return parts;
+      });
+  }
+
+  /** An em of a counter in units of the world. */
+  private emAt(at: number): number {
+    const zoom = this.zoomAt.at(at);
+    return counterSizePx(this.frame.width, this.frame.height, zoom) / pixelsPerUnit(zoom);
   }
 
   /** Whole armies at their capitals, before anybody has met the enemy. */
@@ -139,9 +194,13 @@ export class TrackMaker {
           const y = spot.y + spot.ny * distance;
           samples.set([x, y, spot.turn, value], i * STRIDE);
           // On its own ground, and not behind the panels.
-          isShown.push(this.holder(x, y, at) === side && this.isInView(x, y, at, 1.7));
+          const discs = counterDiscs([x, y, spot.turn, value]);
+          isShown.push(this.isOwnGround(x, y, at, side, discs) && this.isInView(x, y, at, discs));
         }
-        return this.cut({ marker: items[0]!, start, step, samples }, isShown);
+        return this.cut(
+          { marker: items[0]!, start, step, samples: this.toWorld(samples) },
+          isShown,
+        );
       },
     );
   }
@@ -150,7 +209,12 @@ export class TrackMaker {
    * The parts of a track that are worth showing. A moment's doubt makes no number blink,
    * and nothing turns up only to vanish again.
    */
-  private cut<M extends { id: string }>(track: Track<M>, isShown: readonly boolean[]): Track<M>[] {
+  private cut<M extends { id: string }>(
+    track: Track<M>,
+    isShown: readonly boolean[],
+    /** What sets the ids of the parts apart, in case parts are cut again. */
+    mark = ".",
+  ): Track<M>[] {
     const { marker, start, step, samples } = track;
     const steady = smoothed(Float64Array.from(isShown, Number), 1.6);
     const parts: Track<M>[] = [];
@@ -162,10 +226,11 @@ export class TrackMaker {
       const isWhole = first === 0 && i === steady.length;
       if (isWhole || i - first >= SHORTEST) {
         parts.push({
-          marker: parts.length === 0 ? marker : { ...marker, id: `${marker.id}.${parts.length}` },
+          marker:
+            parts.length === 0 ? marker : { ...marker, id: `${marker.id}${mark}${parts.length}` },
           start: start + first * step,
           step,
-          samples: this.toWorld(samples.slice(first * STRIDE, i * STRIDE)),
+          samples: samples.slice(first * STRIDE, i * STRIDE),
         });
       }
       first = -1;
@@ -173,23 +238,39 @@ export class TrackMaker {
     return parts.filter((part) => part.samples.length >= 2 * STRIDE);
   }
 
-  /** `width` is half of what has to fit, in ems of a counter. */
-  private isInView(x: number, y: number, at: number, width: number): boolean {
+  /** Whether nothing of a marker is over the edge or behind the panels. */
+  private isInView(x: number, y: number, at: number, discs: readonly Disc[]): boolean {
     const shot = { x: this.xAt.at(at), y: this.yAt.at(at), zoom: this.zoomAt.at(at) };
     const layout = new Layout(shot, this.frame, this.hudRows);
+    const { em } = layout;
     const [px, py] = layout.at(x, y);
-    const half = layout.em * width;
-    // Both ends count, and a little height, or panels would cut into it.
-    return [-half, 0, half].every((aside) =>
-      [-0.6, 0.6].every((up) => layout.isVisible(px + aside, py + up * layout.em, 6)),
+    return layout.shows(
+      discs.map(({ x: dx, y: dy, r }) => ({ x: px + dx * em, y: py + dy * em, r: r * em })),
     );
   }
 
   /** Distance of a counter from its front, in units of the world. */
   private offset(value: number, { nx, ny, turn }: RideSpot, at: number): number {
-    const zoom = this.zoomAt.at(at);
-    const em = counterSizePx(this.frame.width, this.frame.height, zoom);
-    return (frontOffsetEm(value, turn, [nx, ny]) * em) / pixelsPerUnit(zoom);
+    return frontOffsetEm(value, turn, [nx, ny], NUMBER_GAP) * this.emAt(at);
+  }
+
+  /** Whether a number stands on land of its side, clear of the front and its units. */
+  private isOwnGround(
+    x: number,
+    y: number,
+    at: number,
+    side: number,
+    discs: readonly Disc[],
+  ): boolean {
+    if (this.holder(x, y, at) !== side) return false;
+    const em = this.emAt(at);
+    return discs.every((disc) =>
+      CLEARANCE.every(([dx, dy]) => {
+        const holder = this.holder(x + (disc.x + dx) * em, y + (disc.y + dy) * em, at);
+        // The sea is as good as its own land.
+        return holder === side || holder === -1;
+      }),
+    );
   }
 
   private holder(x: number, y: number, at: number): number {
@@ -219,27 +300,14 @@ export class TrackMaker {
           const count = Math.max(2, Math.round((end - start) * SAMPLES) + 1);
           const step = (end - start) / (count - 1);
           const samples = new Float64Array(count * STRIDE);
-          const path = Array.from({ length: count }, (_, i) => {
-            const at = start + i * step - from;
-            return { x: xs.at(at), y: ys.at(at) };
-          });
-          const rides = ON_THE_FRONT.has(marker.kind);
-          const along = (axis: "x" | "y") =>
-            smoothed(
-              Float64Array.from(path, (point, i) => {
-                const spot = rides ? this.nearestSeam(point.x, point.y, start + i * step) : null;
-                return (spot ?? point)[axis];
-              }),
-              PLACE_SIGMA,
-            );
-          const [x, y] = [along("x"), along("y")];
           const isShown: boolean[] = [];
           for (let i = 0; i < count; i += 1) {
             const at = start + i * step;
-            samples.set([x[i]!, y[i]!, 0, scales.at(at - from)], i * STRIDE);
-            isShown.push(this.isInView(x[i]!, y[i]!, at, 0.7));
+            const [x, y] = [xs.at(at - from), ys.at(at - from)];
+            samples.set([x, y, 0, scales.at(at - from)], i * STRIDE);
+            isShown.push(this.isInView(x, y, at, [{ x: 0, y: 0, r: 0.7 }]));
           }
-          return this.cut({ marker, start, step, samples }, isShown);
+          return this.cut({ marker, start, step, samples: this.toWorld(samples) }, isShown);
         },
       ),
     );
@@ -395,26 +463,6 @@ export class TrackMaker {
     if (length < sum * 0.12) return null;
     return { x: spot.x / sum, y: spot.y / sum, nx: spot.nx / length, ny: spot.ny / length };
   }
-
-  private nearestSeam(x: number, y: number, at: number): { x: number; y: number } | null {
-    const { owner } = this.snapshotAt(at);
-    const sides = new Set(owner);
-    let best: { x: number; y: number } | null = null;
-    let least = Infinity;
-    for (const a of sides) {
-      for (const b of sides) {
-        if (a >= b) continue;
-        const spot = this.seamNear(a, b, x, y, at);
-        if (!spot) continue;
-        const distance = Math.hypot(spot.x - x, spot.y - y);
-        if (distance < least) {
-          least = distance;
-          best = spot;
-        }
-      }
-    }
-    return least < this.grid.cell * 8 ? best : null;
-  }
 }
 
 interface RideSpot extends FrontSpot {
@@ -423,6 +471,35 @@ interface RideSpot extends FrontSpot {
 }
 
 type Ride = (at: number) => RideSpot | null;
+
+/** Steps that a track goes on for. */
+function lasts({ step, samples }: Path): number {
+  return step * (samples.length / STRIDE - 1);
+}
+
+/** x, y, rotation and value at a moment between two samples, or null when there is nothing. */
+function sampleAt({ start, step, samples }: Path, at: number): number[] | null {
+  const count = samples.length / STRIDE;
+  const p = (at - start) / step;
+  if (p < 0 || p > count - 1) return null;
+  const i = Math.min(count - 2, Math.floor(p));
+  return Array.from({ length: STRIDE }, (_, k) => {
+    const a = samples[i * STRIDE + k]!;
+    return a + (samples[(i + 1) * STRIDE + k]! - a) * (p - i);
+  });
+}
+
+/** A number, along the way it is written. */
+function counterDiscs(sample: ArrayLike<number>): Disc[] {
+  const r = 0.5;
+  const half = counterWidthEm(sample[3]!) / 2 - r * 0.7;
+  const angle = (sample[2]! * Math.PI) / 180;
+  return [-1, -0.5, 0, 0.5, 1].map((share) => ({
+    x: Math.cos(angle) * half * share,
+    y: Math.sin(angle) * half * share,
+    r,
+  }));
+}
 
 function fillGaps(spots: (FrontSpot | null)[]): void {
   let known = spots.findIndex((spot) => spot !== null);
@@ -467,20 +544,4 @@ function readingAngles(nx: Float64Array, ny: Float64Array): Float64Array {
     angles[i] = Math.min(STEEPEST, Math.max(-STEEPEST, angle));
   }
   return angles;
-}
-
-/** Weighted average over neighbouring samples; the ends lean on themselves. */
-function smoothed(values: Float64Array, sigma: number): Float64Array {
-  const reach = Math.ceil(sigma * 2.5);
-  return values.map((_, i) => {
-    let sum = 0;
-    let total = 0;
-    for (let d = -reach; d <= reach; d += 1) {
-      const at = Math.min(values.length - 1, Math.max(0, i + d));
-      const weight = Math.exp(-(d * d) / (2 * sigma * sigma));
-      sum += values[at]! * weight;
-      total += weight;
-    }
-    return sum / total;
-  });
 }

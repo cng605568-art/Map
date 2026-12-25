@@ -1,4 +1,4 @@
-import type { BattleStamp, FactionId, TroopMarker } from "@/types/war";
+import type { BattleStamp, FactionId, Flag, TroopMarker } from "@/types/war";
 
 /*
  * What the conquest layer draws: land that changes hands continuously, worked out per
@@ -73,6 +73,20 @@ export interface WarFilm {
   shots: [x: number, y: number, zoom: number][];
   troops: Track<TroopMarker>[];
   stamps: Track<BattleStamp>[];
+  /** The armies along the fronts, and the flags that they carry. */
+  units: UnitTrack[];
+  flags: Flag[];
+}
+
+/** The way of one flag unit, evenly sampled over the timeline. */
+export interface UnitTrack {
+  /** Index into `flags`. */
+  flag: number;
+  /** Position on the timeline of the first sample, and from one to the next. */
+  start: number;
+  step: number;
+  /** x and y across the world, per sample. */
+  points: Float64Array<ArrayBuffer>;
 }
 
 /** When a front reaches each place, 0..1 over the transition. */

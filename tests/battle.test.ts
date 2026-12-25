@@ -4,6 +4,8 @@ import { Atlas } from "@/lib/battle/atlas";
 import { runBattle } from "@/lib/battle/director";
 import { canFight, type CountryStats, homeOf, troopsOf, withParts } from "@/lib/battle/roster";
 import type { BattleRequest, BattleResult } from "@/lib/battle/types";
+import { worldX, worldY } from "@/lib/conquest/mesh";
+import { WarReel } from "@/lib/conquest/watch";
 import { combine } from "@/lib/geo/engine";
 import { regionAreaKm2 } from "@/lib/geo/fixed";
 import { toRegion } from "@/lib/geo/region";
@@ -176,7 +178,14 @@ describe("chances", () => {
 
 describe("other wars", () => {
   const cases: [string, string[][]][] = [
-    ["three alliances", [["DEU", "ITA"], ["FRA", "GBR", "ESP"], ["POL", "UKR", "ROU"]]],
+    [
+      "three alliances",
+      [
+        ["DEU", "ITA"],
+        ["FRA", "GBR", "ESP"],
+        ["POL", "UKR", "ROU"],
+      ],
+    ],
     ["islands with no land border", [["JPN"], ["PHL"]]],
     ["an ocean apart", [["BRA"], ["AUS"]]],
     ["across the date line", [["USA"], ["RUS"]]],
@@ -214,5 +223,101 @@ describe("the same battle for another picture", () => {
       tall.keyframes.map((k) => k.scene.headline),
     );
     expect(wide.film.shots).not.toEqual(tall.film.shots);
+  });
+});
+
+describe("armies along the fronts", () => {
+  /** Who holds the ground under each unit, as it is drawn at that moment. */
+  function standing({ film, keyframes }: BattleResult) {
+    const { grid, home, squares, flips } = film;
+    const area = grid.width * grid.height;
+    const cellAt = new Map<number, number>();
+    squares.forEach((square, i) => {
+      const cell = film.cells[i]!;
+      // Only the sheet that a cell belongs to, not what reaches over its edge.
+      if (Math.floor(square / area) === home[cell]) cellAt.set(square % area, cell);
+    });
+    const reel = new WarReel(film);
+    const owner = home.slice();
+    let flip = 0;
+    const found: { at: number; code: string | null; side: number }[] = [];
+    for (let at = 0; at < keyframes.length - 1; at += 0.25) {
+      const { units, tick } = reel.frameAt(at);
+      for (; flip < flips.tick.length && flips.tick[flip]! <= tick; flip += 1) {
+        owner[flips.cell[flip]!] = flips.to[flip]!;
+      }
+      for (const { flag, position } of units) {
+        const x = Math.floor((worldX(position[0]) - grid.x) / grid.cell);
+        const y = Math.floor((worldY(position[1]) - grid.y) / grid.cell);
+        const cell = cellAt.get(y * grid.width + x);
+        found.push({ at, code: flag.code, side: cell === undefined ? -1 : owner[cell]! });
+      }
+    }
+    return found;
+  }
+
+  it("stand on their own ground, on both sides", () => {
+    const result = battle([["DEU"], ["FRA"]], { balance: "even" });
+    const units = standing(result);
+    const sideOf = new Map([
+      ["de", 0],
+      ["fr", 1],
+    ]);
+    expect(units.length).toBeGreaterThan(2000);
+    const own = units.filter(({ code, side }) => side === sideOf.get(code ?? ""));
+    // The rest is right at the line, where the ground is changing hands.
+    expect(own.length / units.length).toBeGreaterThan(0.94);
+    for (const code of sideOf.keys()) {
+      expect(units.filter((unit) => unit.code === code).length).toBeGreaterThan(500);
+    }
+  });
+
+  it("carry the flag of their own country, for as long as it is in the war", () => {
+    const { film, log, keyframes } = battle(
+      [
+        ["MYS", "IDN"],
+        ["THA", "VNM"],
+      ],
+      { balance: "even", seed: 3 },
+    );
+    expect(film.flags.map(({ code }) => code).sort()).toEqual(["id", "my", "th", "vn"]);
+    const used = new Set(film.units.map(({ flag }) => film.flags[flag]?.code));
+    expect(used.size).toBe(4);
+    const given = log.find(({ kind }) => kind === "surrender");
+    expect(given).toBeDefined();
+    const reel = new WarReel(film);
+    const allies = (at: number) =>
+      Object.values(keyframes[Math.floor(at)]!.scene.allies)
+        .flat()
+        .map(({ code }) => code);
+    // The flag of an ally leaves the panel when it surrenders; a moment later its units are gone.
+    for (let at = 1; at < keyframes.length - 1; at += 0.5) {
+      if (allies(at).includes("my") || allies(at - 1).includes("my")) continue;
+      expect(reel.frameAt(at).units.some(({ flag }) => flag.code === "my")).toBe(false);
+    }
+  });
+
+  it("march instead of jumping", () => {
+    const { film, keyframes } = battle([["ESP"], ["FRA"]], { balance: "even" });
+    const last = keyframes.length - 1;
+    const perFrame = last / (film.seconds * 60);
+    const reel = new WarReel(film);
+    for (const track of film.units) {
+      const count = track.points.length / 2;
+      const alone = new WarReel({ ...film, units: [track] });
+      let before: number[] | null = null;
+      for (let n = 0; n < 60; n += 1) {
+        const at = track.start + n * perFrame;
+        if (at > track.start + track.step * (count - 1)) break;
+        const [unit] = alone.frameAt(at).units;
+        if (!unit) continue;
+        const scale = 512 * 2 ** reel.poseAt(at).zoom;
+        const now = [worldX(unit.position[0]), worldY(unit.position[1])];
+        if (before) {
+          expect(Math.hypot(now[0]! - before[0]!, now[1]! - before[1]!) * scale).toBeLessThan(6);
+        }
+        before = now;
+      }
+    }
   });
 });

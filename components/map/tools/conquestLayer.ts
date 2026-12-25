@@ -4,7 +4,7 @@ import type {
   Map as MapLibreMap,
 } from "maplibre-gl";
 import { TERRITORY_FILL_OPACITY, TERRITORY_LINE_WIDTH } from "@/lib/constants";
-import { WarMap, WarMoment } from "@/lib/conquest/flow";
+import { spreadOf, WarMap, WarMoment } from "@/lib/conquest/flow";
 import { GRAIN_SIZE, GRAIN_SPAN, ROUGHNESS, grainPicture } from "@/lib/conquest/grain";
 import {
   type AdvanceFrame,
@@ -45,9 +45,6 @@ import { Program, rgb, setProjection, worldCopies } from "./gl";
  * with the fourth channel for everybody else.
  */
 
-/** How long a square takes to change hands, in seconds either side of its moment. */
-const SPREAD_SECONDS = 0.55;
-const MIN_SPREAD_TICKS = 3.2;
 /** Size of a sample of an arrival field, in squares of a war of the same extent. */
 const GRAIN_PER_SAMPLE = 0.5;
 /** Blurs, in CSS px at the default zoom: one for the line, one for the glow around it. */
@@ -808,12 +805,6 @@ class Renderer {
     for (const film of this.films.values()) this.release(film);
     this.films.clear();
   }
-}
-
-/** Ticks either side of its moment that a square takes to change hands. */
-export function spreadOf(film: WarFilm): number {
-  const ticks = film.ticks[film.ticks.length - 1] ?? 1;
-  return Math.max(MIN_SPREAD_TICKS, (ticks * SPREAD_SECONDS) / Math.max(1, film.seconds));
 }
 
 function ownersOf(frame: ConquestFrame): FactionId[] {

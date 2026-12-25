@@ -15,6 +15,7 @@ import { CasualtiesPanel } from "@/components/hud/CasualtiesPanel";
 import { DateHud } from "@/components/hud/DateHud";
 import { HeadlineHud } from "@/components/hud/HeadlineHud";
 import { MarkerLayer } from "@/components/map/MarkerLayer";
+import { UnitLayer } from "@/components/map/units/UnitLayer";
 import { WarMap } from "@/components/map/WarMap";
 import { TimelineDock } from "@/components/timeline/TimelineDock";
 import { Toaster } from "@/components/ui/Toaster";
@@ -56,6 +57,7 @@ export default function WarMapApp() {
             <FilmScreen />
           ) : (
             <>
+              <UnitLayer />
               <MarkerLayer />
               <Atmosphere />
               <CasualtiesPanel />

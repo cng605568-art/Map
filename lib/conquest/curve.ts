@@ -41,3 +41,19 @@ export function hermite(a: number, b: number, slopeA: number, slopeB: number, t:
     slopeB * (t3 - t2)
   );
 }
+
+/** Weighted average over neighbouring samples; the ends lean on themselves. */
+export function smoothed(values: Float64Array, sigma: number): Float64Array {
+  const reach = Math.ceil(sigma * 2.5);
+  return values.map((_, i) => {
+    let sum = 0;
+    let total = 0;
+    for (let d = -reach; d <= reach; d += 1) {
+      const at = Math.min(values.length - 1, Math.max(0, i + d));
+      const weight = Math.exp(-(d * d) / (2 * sigma * sigma));
+      sum += values[at]! * weight;
+      total += weight;
+    }
+    return sum / total;
+  });
+}

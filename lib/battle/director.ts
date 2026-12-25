@@ -30,6 +30,7 @@ import { createRandom } from "./random";
 import { type Theatre, planShots, toPose } from "./shots";
 import type { BattleCountry, BattleRequest, BattleResult, LogEntry, WarEventKind } from "./types";
 import { type Staged, TrackMaker } from "./tracks";
+import { fieldUnits } from "./units";
 import { type War, type WarEvent, type WarSnapshot, WarSimulation } from "./war";
 
 /** Rough length of one move of the fronts on screen. */
@@ -49,15 +50,6 @@ const NEWSWORTH: Record<WarEventKind, number> = {
   push: 1,
   start: 0,
 };
-
-const AMBIENT: readonly StampKind[] = [
-  "clash",
-  "artillery",
-  "infantry",
-  "aircraft",
-  "clash",
-  "tank",
-];
 
 function flagOf(country: BattleCountry): Flag {
   return country.iso2
@@ -120,7 +112,6 @@ class Director {
     private readonly request: BattleRequest,
     private readonly grid: Grid,
     private readonly war: War,
-    private readonly isLand: (lng: number, lat: number) => boolean,
   ) {
     this.countries = request.sides.flatMap((side) => side.countries);
     this.sideOfCountry = request.sides.flatMap((side, s) => side.countries.map(() => s));
@@ -286,86 +277,22 @@ class Director {
     return (side) => active[side] ?? false;
   }
 
-  /** Whether the way from one cell to another leads over water and never over neutral land. */
-  private isSeaRoute(from: number, to: number): boolean {
-    const { grid } = this;
-    let water = 0;
-    for (let i = 1; i < 12; i += 1) {
-      const x = grid.centreX(from) + ((grid.centreX(to) - grid.centreX(from)) * i) / 12;
-      const y = grid.centreY(from) + ((grid.centreY(to) - grid.centreY(from)) * i) / 12;
-      if (grid.cellAt(x, y) === -1 && !this.isLand(...grid.toMapPoint(x, y))) water += 1;
-    }
-    return water >= 6;
-  }
-
-  private stampsAt(
-    keyframe: number,
-    layout: Layout,
-    contacts: readonly Contact[],
-    axes: readonly Axis[],
-  ): BattleStamp[] {
+  /** Capitals burn in the shot in which they fall, and smoulder through the next. */
+  private stampsAt(keyframe: number, layout: Layout): BattleStamp[] {
     const { grid, war } = this;
     const stamps: BattleStamp[] = [];
-    const add = (id: string, kind: StampKind, x: number, y: number, scale?: number) => {
-      if (stamps.length < MAX_STAMPS && !stamps.some((stamp) => stamp.id === id)) {
-        placeStamp(stamps, { id, kind, x, y, scale }, grid, layout);
-      }
-    };
-    const idOf = (event: WarEvent) => war.events.indexOf(event);
-
-    // Capitals burn in the shot in which they fall, and smoulder through the next.
     for (const [k, scale] of [
       [keyframe, 1.2],
       [keyframe - 1, 0.85],
     ] as const) {
       for (const event of this.newsIn(k)) {
-        if (event.kind !== "capital") continue;
-        add(
-          `capital-${idOf(event)}`,
-          "explosion",
-          grid.centreX(event.cell),
-          grid.centreY(event.cell),
-          scale,
-        );
+        const id = `capital-${war.events.indexOf(event)}`;
+        if (event.kind !== "capital" || stamps.length >= MAX_STAMPS) continue;
+        if (stamps.some((stamp) => stamp.id === id)) continue;
+        const [x, y] = [grid.centreX(event.cell), grid.centreY(event.cell)];
+        placeStamp(stamps, { id, kind: "explosion", x, y, scale }, grid, layout);
       }
     }
-    // Fleets set out one shot early, so that they are seen crossing.
-    for (const [k, share] of [
-      [keyframe + 1, 0.42],
-      [keyframe, 0.86],
-    ] as const) {
-      for (const event of this.newsIn(k)) {
-        if (event.kind !== "landing") continue;
-        const x =
-          grid.centreX(event.from) + (grid.centreX(event.cell) - grid.centreX(event.from)) * share;
-        const y =
-          grid.centreY(event.from) + (grid.centreY(event.cell) - grid.centreY(event.from)) * share;
-        const kind = this.isSeaRoute(event.from, event.cell) ? "ship" : "aircraft";
-        add(`landing-${idOf(event)}`, kind, x, y);
-      }
-    }
-    for (const event of [...this.newsIn(keyframe), ...this.newsIn(keyframe + 1)]) {
-      if (event.kind !== "push") continue;
-      const x = grid.centreX(event.cell);
-      const y = grid.centreY(event.cell);
-      const near = nearest(contacts, x, y);
-      if (near) add(`push-${idOf(event)}`, "tank", near.x, near.y);
-      break;
-    }
-    // Something is always going on between the counters.
-    axes.forEach((axis, i) => {
-      if (i >= 2 || stamps.length >= 4) return;
-      const [px, py] = layout.at(axis.x, axis.y);
-      const spot = contacts.find((contact) => {
-        const [x, y] = layout.at(contact.x, contact.y);
-        const apart = Math.hypot(x - px, y - py);
-        return contact.a === axis.a && contact.b === axis.b && apart > 95 && apart < 210;
-      });
-      if (!spot) return;
-      const number = Number(axis.id.slice(5));
-      const kind = AMBIENT[(number * 5 + Math.floor(keyframe / 3)) % AMBIENT.length]!;
-      add(`action-${axis.id}-${Math.floor(keyframe / 3)}`, kind, spot.x, spot.y, 0.9);
-    });
     return stamps;
   }
 
@@ -429,7 +356,7 @@ class Director {
           troops.push(...placeArmies(seats, sides, snapshot, grid, layout));
         }
       }
-      const stamps = k < last ? this.stampsAt(k, layout, contacts, axes) : [];
+      const stamps = k < last ? this.stampsAt(k, layout) : [];
       stages.push({ axes: k < last ? axes : [], troops, stamps, shot });
       return {
         id: `battle-${k}`,
@@ -452,13 +379,28 @@ class Director {
 
     const ticks = moments.map((_, k) => this.snapshotAt(k).tick);
     const tracks = new TrackMaker(grid, war, ticks, stages, frame, sides.length);
-    const film: WarFilm = {
+    const land: WarFilm = {
       ...filmLand(grid, war, sides),
       seconds: (transitionMs * last) / 1000,
       ticks,
       shots: theatres.map(({ shot }) => [shot.x + grid.west / 360 + 0.5, shot.y, shot.zoom]),
       troops: tracks.troops(),
       stamps: tracks.stamps(),
+      units: [],
+      flags: [],
+    };
+    const film: WarFilm = {
+      ...land,
+      ...fieldUnits({
+        grid,
+        war,
+        film: land,
+        shots: theatres.map(({ shot }) => shot),
+        frame,
+        sideOfCountry: this.sideOfCountry,
+        flags: this.countries.map(flagOf),
+        seed: request.seed,
+      }),
     };
 
     return {
@@ -517,19 +459,6 @@ function shareHeld(snapshot: WarSnapshot, side: number): number {
   return held / Math.max(1, snapshot.owner.length);
 }
 
-function nearest(contacts: readonly Contact[], x: number, y: number): Contact | null {
-  let best: Contact | null = null;
-  let least = Infinity;
-  for (const contact of contacts) {
-    const distance = Math.hypot(contact.x - x, contact.y - y);
-    if (distance < least) {
-      least = distance;
-      best = contact;
-    }
-  }
-  return best;
-}
-
 function middleOf(grid: Grid, cells: readonly number[]): { x: number; y: number } | null {
   if (cells.length === 0) return null;
   let x = 0;
@@ -549,5 +478,5 @@ export function runBattle(
   const seed = Math.floor(createRandom(request.seed)() * 0xffffffff);
   const grid = new Grid(request.sides, isLand);
   const war = new WarSimulation(grid, request.sides, request.balance, seed).run();
-  return new Director(request, grid, war, isLand).compose();
+  return new Director(request, grid, war).compose();
 }

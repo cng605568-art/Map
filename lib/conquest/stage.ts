@@ -1,5 +1,5 @@
 import { createStore } from "zustand/vanilla";
-import type { TerritoryMap } from "@/types/war";
+import type { Flag, LngLat, TerritoryMap } from "@/types/war";
 import type { AdvanceFilm, WarFilm } from "./types";
 
 /** A moment of a war. */
@@ -8,6 +8,14 @@ export interface WarFrame {
   tick: number;
   /** The tick a moment earlier: land taken since then still glows. */
   before: number;
+  units: FlagUnit[];
+}
+
+/** A unit in the field at one moment. */
+export interface FlagUnit {
+  flag: Flag;
+  position: LngLat;
+  opacity: number;
 }
 
 /** A moment of the transition from one keyframe to the next. */

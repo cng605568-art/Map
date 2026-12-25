@@ -57,11 +57,13 @@ export function frontOffsetEm(
   value: number,
   rotation: number,
   normal: readonly [number, number],
+  /** Clear ground between the front and the number. */
+  gap = FRONT_GAP_EM,
 ): number {
   const radians = (rotation * Math.PI) / 180;
   const along = Math.abs(normal[0] * Math.cos(radians) + normal[1] * Math.sin(radians));
   const across = Math.sqrt(Math.max(0, 1 - along * along));
-  return (counterWidthEm(value) / 2) * along + (CAP_HEIGHT_EM / 2) * across + FRONT_GAP_EM;
+  return (counterWidthEm(value) / 2) * along + (CAP_HEIGHT_EM / 2) * across + gap;
 }
 
 /** Wraps to -180..180. */

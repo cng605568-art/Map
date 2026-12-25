@@ -10,6 +10,8 @@ import type { WarSnapshot } from "./war";
 
 /** Closest two pairs of counters may stand along the fronts, in px of the picture. */
 const SPACING_PX = 150;
+/** Ground between a front and its numbers, in ems: the units stand there. */
+export const NUMBER_GAP = 1.2;
 /** How far a front may move and still be the same one, so that its counters glide along. */
 const FOLLOW_PX = 230;
 const EDGE_PX = 34;
@@ -85,20 +87,31 @@ export class Layout {
     return [x + dx / scale, y + dy / scale];
   }
 
-  isVisible(px: number, py: number, margin = EDGE_PX): boolean {
+  /** `reach` is how far the thing at this point extends, on top of the margin. */
+  isVisible(px: number, py: number, margin = EDGE_PX, reach = 0): boolean {
     const { width, height } = this.frame;
-    if (px < margin || py < margin || px > width - margin || py > height - margin) return false;
+    const edge = margin + reach;
+    if (px < edge || py < edge || px > width - edge || py > height - edge) return false;
     const unit = Math.min(height / 1080, width / 1000);
     const panel = { width: 330 * unit, height: (90 + 78 * this.hudRows) * unit };
-    if (px < panel.width + margin / 2 && py < panel.height + margin / 2) return false;
-    if (px > width - 380 * unit && py < 110 * unit + margin / 2) return false;
+    const apart = margin / 2 + reach;
+    if (px < panel.width + apart && py < panel.height + apart) return false;
+    if (px > width - 380 * unit - reach && py < 110 * unit + apart) return false;
     // The headline runs along the bottom.
-    return !(py > height - 136 * unit && Math.abs(px - width / 2) < 420 * unit);
+    const aside = Math.abs(px - width / 2);
+    return !(py > height - 146 * unit - reach && aside < 420 * unit + reach);
+  }
+
+  /** Whether all of it is in the picture, and none of it behind the panels. */
+  shows(spots: readonly Spot[]): boolean {
+    return spots.every((spot) => this.isVisible(spot.x, spot.y, 6, spot.r));
   }
 
   isFree(spots: readonly Spot[]): boolean {
     return spots.every((spot) =>
-      this.spots.every((other) => Math.hypot(spot.x - other.x, spot.y - other.y) > spot.r + other.r),
+      this.spots.every(
+        (other) => Math.hypot(spot.x - other.x, spot.y - other.y) > spot.r + other.r,
+      ),
     );
   }
 
@@ -167,7 +180,8 @@ export function chooseAxes(
     for (const candidate of visible) {
       const { px, py } = candidate;
       if (!isClear(px, py, SPACING_PX)) continue;
-      const apart = chosen.length === 0 ? 0 : Math.min(...chosen.map((c) => Math.hypot(c.px - px, c.py - py)));
+      const apart =
+        chosen.length === 0 ? 0 : Math.min(...chosen.map((c) => Math.hypot(c.px - px, c.py - py)));
       const pull = target ? Math.hypot(target[0] - px, target[1] - py) : 0;
       const score = chosen.length === 0 ? -pull : Math.min(apart, SPACING_PX * 2.2) - pull * 0.25;
       if (score > most) {
@@ -208,14 +222,14 @@ export function placeCounters(
 
   for (const axis of axes) {
     const point = grid.toMapPoint(axis.x, axis.y);
-    const kmPerPx =
-      (EARTH_KM * Math.cos((point[1] * Math.PI) / 180)) / pixelsPerUnit(shot.zoom);
-    const pair = { [sides[axis.a]!.id]: territories[sides[axis.a]!.id]!, [sides[axis.b]!.id]: territories[sides[axis.b]!.id]! };
+    const kmPerPx = (EARTH_KM * Math.cos((point[1] * Math.PI) / 180)) / pixelsPerUnit(shot.zoom);
+    const pair = {
+      [sides[axis.a]!.id]: territories[sides[axis.a]!.id]!,
+      [sides[axis.b]!.id]: territories[sides[axis.b]!.id]!,
+    };
     const front = frontlineSidesAt(pair, point, kmPerPx * 90);
     if (!front || front.left === null || front.right === null) continue;
-    const rotation = Math.round(
-      clamp(front.angle, -MARKER_ROTATION_LIMIT, MARKER_ROTATION_LIMIT),
-    );
+    const rotation = Math.round(clamp(front.angle, -MARKER_ROTATION_LIMIT, MARKER_ROTATION_LIMIT));
     const centreX = grid.worldX(front.nearest[0]);
     const centreY = mercatorY(front.nearest[1]);
     for (const [factionId, sign] of [
@@ -225,7 +239,7 @@ export function placeCounters(
       const side = sides.findIndex((s) => s.id === factionId);
       const share = weightOf(axis, side) / Math.max(1e-6, weights[side]!);
       const value = Math.max(1, Math.round(snapshot.army[side]! * share * 0.92));
-      const distance = frontOffsetEm(value, rotation, front.normal) * em * sign;
+      const distance = frontOffsetEm(value, rotation, front.normal, NUMBER_GAP) * em * sign;
       const [x, y] = layout.shift(
         centreX,
         centreY,
@@ -237,7 +251,7 @@ export function placeCounters(
       if (cell === -1 || snapshot.owner[cell] !== side) continue;
       const [px, py] = layout.at(x, y);
       const spots = counterSpots(px, py, value, rotation, em);
-      if (!layout.isVisible(px, py) || !layout.isFree(spots)) continue;
+      if (!layout.shows(spots) || !layout.isFree(spots)) continue;
       layout.take(spots);
       troops.push({
         id: `${axis.id}-${side}`,
@@ -267,7 +281,7 @@ export function placeArmies(
     const y = grid.centreY(cell);
     const [px, py] = layout.at(x, y);
     const spots = counterSpots(px, py, value, 0, em);
-    if (!layout.isVisible(px, py) || !layout.isFree(spots)) return [];
+    if (!layout.shows(spots) || !layout.isFree(spots)) return [];
     layout.take(spots);
     return [
       {
@@ -291,7 +305,9 @@ export function placeStamp(
 ): boolean {
   const r = layout.em * 0.72 * (stamp.scale ?? 1);
   const tries = [0, 1, 2, 3, 4, 5, 6].map((i) =>
-    i === 0 ? [0, 0] : [Math.cos((i * Math.PI) / 3) * r * 1.5, Math.sin((i * Math.PI) / 3) * r * 1.5],
+    i === 0
+      ? [0, 0]
+      : [Math.cos((i * Math.PI) / 3) * r * 1.5, Math.sin((i * Math.PI) / 3) * r * 1.5],
   );
   for (const [dx = 0, dy = 0] of tries) {
     const [x, y] = layout.shift(stamp.x, stamp.y, dx, dy);

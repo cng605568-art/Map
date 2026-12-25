@@ -87,9 +87,11 @@ export async function recordWar(
     throw new VideoError("The graphics of this device cannot draw the war for a video.");
   }
   const { factions, keyframes, settings } = useWarStore.getState();
+  const { frame: opening } = conquestStage.getState();
+  const armies = opening && "units" in opening ? opening.film.flags : [];
   const schedule = new Schedule(keyframes, plan.fps);
   const [artwork] = await Promise.all([
-    loadArtwork(factions, keyframes),
+    loadArtwork(factions, keyframes, armies),
     document.fonts.load("800 40px Archivo").catch(() => undefined),
   ]);
   signal.throwIfAborted();
