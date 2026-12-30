@@ -1,0 +1,61 @@
+.fight-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  visibility: hidden;
+  background: #04070d;
+  opacity: 0;
+}
+.fight-screen[data-on] {
+  visibility: visible;
+}
+/* Fills a wide stage. On a tall one it keeps its shape, or the armies would be out of sight. */
+.fight-screen canvas {
+  width: min(max(100cqw, 100cqh * 16 / 9), 114cqw);
+  max-width: none;
+  aspect-ratio: 16 / 9;
+}
+@container (max-aspect-ratio: 1 / 1) {
+  .fight-screen canvas {
+    width: 130cqw;
+  }
+}
+.fight-controls {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 21;
+  display: flex;
+  gap: 8px;
+}
+.fight-controls button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid rgb(255 255 255 / 25%);
+  border-radius: 4px;
+  background: rgb(2 6 23 / 70%);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+}
+.fight-controls .fight-sound {
+  padding: 0;
+}
+.fight-controls button:hover {
+  background: rgb(2 6 23 / 90%);
+}
+@media (pointer: coarse) {
+  .fight-controls button {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 16px;
+  }
+}

@@ -44,6 +44,10 @@ export interface BattleState {
   result: BattleResult | null;
   /** What `result` was made from, to fight the same battle again for another picture. */
   order: BattleOrder | null;
+  /** Zooms into the fighting at the big moments. */
+  showFights: boolean;
+  /** Lets them be heard, live and in videos. Change it with `setFightSound`. */
+  fightSound: boolean;
   /** Makes a video as soon as the battle is decided, instead of only showing it. */
   autoVideo: boolean;
   videoOptions: VideoOptions;
@@ -80,6 +84,16 @@ function startingFps(): VideoFps {
   return isTouch ? 30 : 60;
 }
 
+const SOUND_KEY = "frontline-fight-sound";
+
+function readFightSound(): boolean {
+  try {
+    return localStorage.getItem(SOUND_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
 /** Setup and progress of a battle. The battle itself lives in the project store, as keyframes. */
 export const useBattleStore = create<BattleState>()(() => ({
   phase: "off",
@@ -91,6 +105,8 @@ export const useBattleStore = create<BattleState>()(() => ({
   stats: null,
   result: null,
   order: null,
+  showFights: true,
+  fightSound: readFightSound(),
   autoVideo: false,
   videoOptions: { quality: "1080p", fps: startingFps() },
   progress: null,
@@ -98,5 +114,15 @@ export const useBattleStore = create<BattleState>()(() => ({
   videoError: null,
   error: null,
 }));
+
+/** Belongs to the device, like its volume, so it is kept in this browser. */
+export function setFightSound(on: boolean): void {
+  useBattleStore.setState({ fightSound: on });
+  try {
+    localStorage.setItem(SOUND_KEY, on ? "on" : "off");
+  } catch {
+    // Private browsing: the choice lasts as long as the tab.
+  }
+}
 
 export const selectInBattle = (s: BattleState): boolean => s.phase !== "off";

@@ -6,6 +6,8 @@ import type { BattleLength, BattleMode, BattleResult } from "@/lib/battle/types"
 import { holdAutosave, releaseAutosave } from "@/lib/autosave";
 import { COUNTRY_STATS_URL, EMPTY_SCENE, countryFlag } from "@/lib/constants";
 import { conquestStage } from "@/lib/conquest/stage";
+import { FightShow } from "@/lib/fights/show";
+import { closeSound, wakeSound } from "@/lib/fights/sound";
 import { getGeoClient } from "@/lib/geoClient";
 import { formatSceneDate } from "@/lib/interpolate";
 import { morphStatus, playback } from "@/lib/playbackEngine";
@@ -28,6 +30,8 @@ export const BATTLE_SECONDS: Record<BattleLength, number> = { short: 24, medium:
 /** How many fronts must be ready before the first shot, and how long to wait for them. */
 const FRONTS_AHEAD = 3;
 const PREPARE_LIMIT_MS = 9000;
+/** How long to wait for the first fight to load. The war does without it after that. */
+const FIGHT_LIMIT_MS = 7000;
 /** Time to take in who is fighting whom. */
 const OPENING_HOLD_MS = 1100;
 
@@ -57,6 +61,8 @@ let session = 0;
 let stopWatching: (() => void) | null = null;
 /** Ends the video that is being made and gives the map back, all at once. */
 let stopFilming: (() => void) | null = null;
+/** The fights of the battle on show, with their videos loaded. */
+let fights: { show: FightShow; result: BattleResult } | null = null;
 
 export function enterBattle(): void {
   if (backstage) return;
@@ -101,6 +107,7 @@ export function enterBattle(): void {
 export function leaveBattle(): void {
   if (!backstage) return;
   endSession();
+  stageFights(null);
   const { project } = backstage;
   backstage = null;
   putOnStage(project);
@@ -135,6 +142,7 @@ export function keepBattle(): void {
   if (!backstage) return;
   playback.pause();
   endSession();
+  stageFights(null);
   const { sides } = useBattleStore.getState();
   const { tool } = backstage.project;
   backstage = null;
@@ -154,6 +162,22 @@ export function keepBattle(): void {
     past: [],
     future: [],
   });
+}
+
+/** Keeps what is loaded when the same battle is shown again. */
+function stageFights(result: BattleResult | null): void {
+  const wanted = useBattleStore.getState().showFights ? result : null;
+  if (fights && fights.result !== wanted) {
+    playback.setInterludes(null);
+    fights.show.dispose();
+    fights = null;
+  }
+  if (!wanted || wanted.fights.length === 0) {
+    closeSound();
+    return;
+  }
+  fights ??= { result: wanted, show: new FightShow(wanted.fights, wanted.factions) };
+  playback.setInterludes(fights.show);
 }
 
 function endSession(): void {
@@ -543,6 +567,8 @@ export async function startBattle(): Promise<void> {
   const sides = battle.sides.filter((side) => side.countryIds.length > 0);
   if (sides.length < 2) return;
   endSession();
+  // Now, in the click: by the time the first fight is on it would be too late to ask.
+  if (battle.showFights && !(battle.autoVideo && canMakeVideos())) wakeSound();
   const mine = session;
   const isCurrent = () => mine === session;
   dropVideo();
@@ -576,7 +602,12 @@ export async function startBattle(): Promise<void> {
       return;
     }
     stageBattle(result, 0);
-    await Promise.all([frontsReady(isCurrent), sleep(OPENING_HOLD_MS)]);
+    stageFights(result);
+    await Promise.all([
+      frontsReady(isCurrent),
+      Promise.race([fights?.show.ready, sleep(FIGHT_LIMIT_MS)]),
+      sleep(OPENING_HOLD_MS),
+    ]);
     if (!isCurrent()) return;
     watchBattle();
   } catch (error) {
@@ -611,9 +642,11 @@ function stageBattle({ factions, keyframes, film }: BattleResult, index: number)
 
 /** Plays the battle from the beginning and reveals the result at the end. */
 export function watchBattle(): void {
-  if (!useBattleStore.getState().result) return;
+  const { result } = useBattleStore.getState();
+  if (!result) return;
   stopWatching?.();
   playback.pause();
+  stageFights(result);
   playback.seek(0);
   useBattleStore.setState({ phase: "watching" });
   playback.play();
@@ -627,6 +660,7 @@ export function watchBattle(): void {
 
 export function changeCountries(): void {
   endSession();
+  stageFights(null);
   dropVideo();
   useBattleStore.setState({ phase: "setup", result: null, error: null });
   showLineup();
@@ -655,6 +689,8 @@ export async function createVideo(): Promise<void> {
   const { map } = useMapStore.getState();
   if (!result || !order || !map) return;
   endSession();
+  // They would take memory that the video needs. Watching again brings them back.
+  stageFights(null);
   dropVideo();
   const control = new AbortController();
   const { signal } = control;
@@ -681,8 +717,14 @@ export async function createVideo(): Promise<void> {
     signal.throwIfAborted();
     returnStage = borrowStage(map, plan.width);
     stageBattle(war, 0);
-    const { blob, poster, seconds } = await recordWar(map, plan, signal, (progress) =>
-      useBattleStore.setState({ progress }),
+    const { showFights, fightSound } = useBattleStore.getState();
+    const cues = showFights ? war.fights : [];
+    const { blob, poster, seconds } = await recordWar(
+      map,
+      plan,
+      { cues, hasSound: fightSound },
+      signal,
+      (progress) => useBattleStore.setState({ progress }),
     );
     const title = sides
       .filter((side) => side.countryIds.length > 0)

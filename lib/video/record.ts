@@ -1,13 +1,20 @@
 import { type Map as MapLibreMap, setNow } from "maplibre-gl";
+import { poseToMapCamera, readPose } from "@/components/map/tools/stageFraming";
+import type { FightCue } from "@/lib/battle/types";
 import { conquestStage } from "@/lib/conquest/stage";
+import { divePose } from "@/lib/fights/camera";
+import { FightFilm } from "@/lib/fights/film";
+import { fightMoment } from "@/lib/fights/scenes";
 import { playback } from "@/lib/playbackEngine";
 import { useWarStore } from "@/store/warStore";
+import type { CameraPose } from "@/types/war";
 import { loadArtwork } from "./artwork";
 import { VideoWriter } from "./encoder";
 import { FILM_STAGE, VideoError, type VideoPlan } from "./format";
 import { FramePainter } from "./painter";
 import { showPreview } from "./preview";
 import { Schedule } from "./schedule";
+import { Soundtrack } from "./soundtrack";
 
 /** Longest wait for imagery, for the first frame and for any later one. */
 const FIRST_TILES_MS = 12_000;
@@ -80,6 +87,8 @@ function takePoster(frame: HTMLCanvasElement): string {
 export async function recordWar(
   map: MapLibreMap,
   plan: VideoPlan,
+  /** What the war is interrupted for, and whether that can be heard. */
+  fights: { cues: readonly FightCue[]; hasSound: boolean },
   signal: AbortSignal,
   onProgress: (progress: Progress) => void,
 ): Promise<Recording> {
@@ -89,18 +98,22 @@ export async function recordWar(
   const { factions, keyframes, settings } = useWarStore.getState();
   const { frame: opening } = conquestStage.getState();
   const armies = opening && "units" in opening ? opening.film.flags : [];
-  const schedule = new Schedule(keyframes, plan.fps);
-  const [artwork] = await Promise.all([
+  const [artwork, film] = await Promise.all([
     loadArtwork(factions, keyframes, armies),
+    FightFilm.open(fights.cues, factions, plan.width, signal),
     document.fonts.load("800 40px Archivo").catch(() => undefined),
   ]);
   signal.throwIfAborted();
+  const schedule = new Schedule(keyframes, plan.fps, film ? fights.cues : []);
+  const soundtrack = fights.hasSound
+    ? await Soundtrack.create(schedule.stops, schedule.seconds, signal)
+    : null;
 
   const canvas = document.createElement("canvas");
   canvas.width = plan.width;
   canvas.height = plan.height;
   const painter = new FramePainter({ canvas, map, artwork, factions, keyframes, settings });
-  const writer = await VideoWriter.open(canvas, plan, schedule.frames);
+  const writer = await VideoWriter.open(canvas, plan, schedule.frames, soundtrack);
 
   let isLost = false;
   const onLost = () => {
@@ -119,17 +132,36 @@ export async function recordWar(
     let reported = 0;
     let poster = "";
     const posterFrame = Math.round(schedule.frames * POSTER_AT);
+    /** Where the map was when it was interrupted. */
+    let pose: CameraPose | null = null;
     for (let frame = 0; frame < schedule.frames; frame += 1) {
       const seconds = schedule.secondsAt(frame);
+      const { position, fight } = schedule.momentAt(frame);
+      const moment = fight && fightMoment(fight.cue.scene, fight.seconds);
       setNow(epoch + seconds * 1000);
-      playback.showFrame(schedule.positionAt(frame));
-      await settle(map, TILES_MS, signal);
+      if (pose && !fight) {
+        map.jumpTo(poseToMapCamera(pose));
+        pose = null;
+      }
+      // Nothing of the map is in sight while a fight fills the picture.
+      if (!moment || moment.cover < 1) {
+        playback.showFrame(position);
+        if (fight && moment) {
+          pose ??= readPose(map);
+          map.jumpTo(poseToMapCamera(divePose(pose, fight.cue, moment)));
+        }
+        await settle(map, TILES_MS, signal);
+      }
       if (isLost) {
         throw new VideoError(
           "The graphics card gave up. Close other tabs or apps, or choose 720p.",
         );
       }
-      painter.paint(useWarStore.getState().scene, seconds);
+      if (!moment || moment.cover < 1) painter.paint(useWarStore.getState().scene, seconds);
+      if (fight && moment && moment.cover > 0) {
+        const picture = await film?.pictureAt(fight.cue, fight.seconds);
+        if (picture) painter.paintOver(picture, moment.cover);
+      }
       if (frame === posterFrame) poster = takePoster(canvas);
       const written = writer.add(frame);
 
@@ -154,5 +186,6 @@ export async function recordWar(
     throw error;
   } finally {
     map.off("webglcontextlost", onLost);
+    film?.close();
   }
 }

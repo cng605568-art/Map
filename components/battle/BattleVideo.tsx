@@ -89,7 +89,7 @@ function Finished({ video }: { video: BattleVideo }) {
   const { width, height, options, seconds, bytes } = video;
   return (
     <>
-      {/* It has no sound, so there is nothing to caption. */}
+      {/* Nobody speaks in it: the only sound is that of the fights. Nothing to caption. */}
       <video
         key={video.url}
         src={video.url}

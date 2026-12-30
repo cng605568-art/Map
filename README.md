@@ -19,6 +19,7 @@ Everything runs in the browser. There is no server, account or database. Your pr
 - Undo and redo for up to 100 steps
 - Battle mode: two countries, or up to six alliances of any size, fight a war you watch and can edit afterwards
 - Armies in battles are small national flags, lined up along the whole front on both sides
+- At the big moments the map zooms into the fighting: soldiers, tanks and bombers under the flags of both sides
 - One switch turns a battle into a 16:9 MP4 video, ready to download
 - Works on phones and tablets by touch, upright or sideways
 - Autosave in the browser, and project files you can save, open or drop onto the window
@@ -64,7 +65,9 @@ Switch from Editor to Battle at the top. Your project waits in the editor meanwh
 
 **Armies.** Small flags along the front are the units: they line up on both sides, march with it, and leave when their country surrenders. In an alliance every country fights under its own flag. They are there while a battle is shown and in its video, not after **Edit it**.
 
-**Videos.** Switch on **Create video** before you start, and the battle turns into a 16:9 video by itself. When it is done you can watch it and press **Download video**. A battle you have already watched can be made into one from its result, with **Create 16:9 video**. Choose 1080p or 720p, and 60 or 30 frames a second. Making one takes a while, longer at 60 frames a second and on a phone; keep the page open. It works in Chrome, Edge and other browsers with WebCodecs. Videos have no sound.
+**Fight scenes.** At two to four big moments of a war the map dives into the front and shows the fight there: soldiers first, then tanks, and a bombing run for the last one. Both armies carry the flags of the countries that are fighting, the one that is winning on the map wins, and it comes from the side where its land is. **Skip** goes back to the map. The scenes show blood and add 15 to 35 seconds to a battle. The **Fight scenes** switch turns them off, also in videos. You hear the fighting too, at normal speed only: the speaker button beside **Skip** and the **Sound** switch in the setup turn that off and on.
+
+**Videos.** Switch on **Create video** before you start, and the battle turns into a 16:9 video by itself. When it is done you can watch it and press **Download video**. A battle you have already watched can be made into one from its result, with **Create 16:9 video**. Choose 1080p or 720p, and 60 or 30 frames a second. Making one takes a while, longer at 60 frames a second and on a phone; keep the page open. It works in Chrome, Edge and other browsers with WebCodecs. The fights in a video have their sound when **Sound** is on; the rest of it is silent.
 
 The army sizes, casualties and outcomes are a game, not a forecast.
 
@@ -154,6 +157,8 @@ The app is Next.js, React and TypeScript, with MapLibre GL for the map, Zustand 
 
 **Battles.** `lib/battle/` fights a war on a grid of about 11,000 cells in a worker of its own: pressure along the fronts, terrain, offensives, landings, encirclements, falling capitals and surrender. `director.ts` turns that into ordinary keyframes, with exact borders cut from the country shapes, a camera that follows the news, counters, stamps and headlines, so the result can be edited like any other project. While it is watched, the moving fronts come straight from the simulation (`film.ts`), which knows when every square of land fell, counters follow their front (`tracks.ts`), and every flag is a unit that holds a place on it (`units.ts`). The same seed gives the same war.
 
+**Fight scenes.** `lib/battle/fights.ts` picks the moments and who wins them. The scenes were modelled and animated in Blender and are videos in `public/fights/` without any flags. Below the picture, each frame of them also holds the light that falls on the flags and which spot of a flag every pixel shows, so `lib/fights/painter.ts` can put any flag on every sleeve, helmet and tank in one pass of a shader, and mirror a scene without mirroring its flags. Playback stops for a fight as an interlude of the timeline (`show.ts`); a video of the battle reads the same scenes frame by frame (`film.ts`). The sound of a scene is an MP3 next to its video, which `sound.ts` keeps in step while you watch and `lib/video/soundtrack.ts` mixes into a video. The sounds are free public-domain (CC0) recordings and ones made for this app, listed in `lib/fights/SOUND-CREDITS.md`.
+
 **Where things are**
 
 | Path | Contents |
@@ -161,6 +166,7 @@ The app is Next.js, React and TypeScript, with MapLibre GL for the map, Zustand 
 | `app/` | Page, layout, error page, icon, fonts |
 | `components/editor/` | Top bar, tools, inspector, dialogs |
 | `components/battle/` | Battle mode: line-up, war log, result |
+| `components/fights/`, `lib/fights/` | Fights up close: the scenes, their flags, the way in and out |
 | `components/map/` | Map, brush, country tool, markers |
 | `components/hud/` | Casualties, date, picture, clouds |
 | `components/timeline/` | Keyframe dock |

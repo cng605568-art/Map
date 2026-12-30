@@ -7,6 +7,7 @@ import {
   Output,
 } from "mediabunny";
 import { VideoError, type VideoOptions, type VideoPlan, videoPlans } from "./format";
+import type { Soundtrack } from "./soundtrack";
 
 /*
  * Turns pictures on a canvas into an MP4 file, with the encoder that the browser has. Large,
@@ -109,12 +110,14 @@ export class VideoWriter {
     private readonly output: Output,
     private readonly read: () => ArrayBuffer | null,
     private readonly fps: number,
+    private readonly soundtrack: Soundtrack | null,
   ) {}
 
   static async open(
     canvas: HTMLCanvasElement,
     plan: VideoPlan,
     frames: number,
+    soundtrack: Soundtrack | null,
   ): Promise<VideoWriter> {
     const target = new BufferTarget();
     const source = new CanvasSource(canvas, settingsFor(plan));
@@ -125,13 +128,21 @@ export class VideoWriter {
       target,
     });
     output.addVideoTrack(source, { frameRate: plan.fps, maximumPacketCount: frames });
+    if (soundtrack) {
+      const { source: sound, maximumPacketCount } = soundtrack;
+      output.addAudioTrack(sound, { maximumPacketCount });
+    }
     await output.start();
-    return new VideoWriter(source, output, () => target.buffer, plan.fps);
+    return new VideoWriter(source, output, () => target.buffer, plan.fps, soundtrack);
   }
 
   /** Resolves once there is room for the next frame. */
-  add(frame: number): Promise<void> {
-    return this.source.add(frame / this.fps, 1 / this.fps);
+  async add(frame: number): Promise<void> {
+    const seconds = frame / this.fps;
+    await Promise.all([
+      this.source.add(seconds, 1 / this.fps),
+      this.soundtrack?.writeUntil(seconds),
+    ]);
   }
 
   async finish(): Promise<Blob> {

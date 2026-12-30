@@ -295,6 +295,21 @@ export interface PlaybackDeps {
   whenIdle(callback: () => void): () => void;
 }
 
+/** Something shown in between, for which the timeline stands still. */
+export interface Interludes {
+  /** Where on the timeline, in order. */
+  readonly positions: readonly number[];
+  /** Returns false when there is nothing to show after all. */
+  begin(index: number): boolean;
+  /** Called for every frame with the time that has passed at this speed. False ends it. */
+  advance(elapsedMs: number, speed: number): boolean;
+  /** Playback was paused in the middle of it. `advance` takes it up again. */
+  hold(): void;
+  end(): void;
+  /** Where the camera is meanwhile, for a map that would be at `pose`. */
+  poseAt(pose: CameraPose): CameraPose;
+}
+
 export interface PlaybackController {
   play(): void;
   /** Leaves the in-between scene live, ready to be edited or captured. */
@@ -315,6 +330,10 @@ export interface PlaybackController {
    * between them. It is dropped as soon as the keyframes change.
    */
   setFilm(film: WarFilm | null): void;
+  /** What playback stops for on the way through the keyframes now in the store. */
+  setInterludes(interludes: Interludes | null): void;
+  /** Goes on with the timeline. */
+  skipInterlude(): void;
   /** Prepares fronts in the background as keyframes change. Returns a cleanup. */
   watch(): () => void;
   /** Stops everything and frees the prepared fronts. Usable again afterwards. */
@@ -353,6 +372,9 @@ export function createPlaybackEngine(overrides: Partial<PlaybackDeps> = {}): Pla
   let unsubscribePainting: (() => void) | null = null;
   let prepareTimer: ReturnType<typeof setTimeout> | null = null;
   let screening: { reel: WarReel; keyframes: readonly Keyframe[] } | null = null;
+  let programme: { interludes: Interludes; keyframes: readonly Keyframe[] } | null = null;
+  /** Whether an interlude is on, running or held. */
+  let isAside = false;
 
   const morphs = new MorphCache({
     compute: ({ from, to, steps }) => deps.getGeoClient().computeTransition(from, to, steps),
@@ -372,6 +394,34 @@ export function createPlaybackEngine(overrides: Partial<PlaybackDeps> = {}): Pla
 
   function setFilm(film: WarFilm | null): void {
     screening = film && { reel: new WarReel(film), keyframes: store.getState().keyframes };
+  }
+
+  /* ------------------------ interludes ------------------------ */
+
+  function setInterludes(interludes: Interludes | null): void {
+    skipInterlude();
+    programme = interludes && { interludes, keyframes: store.getState().keyframes };
+  }
+
+  function endInterlude(): void {
+    if (!isAside) return;
+    isAside = false;
+    shownPose = null;
+    programme?.interludes.end();
+  }
+
+  /** The first interlude after one position, up to and including another. */
+  function interludeBetween(from: number, to: number): number {
+    if (!programme || programme.keyframes !== store.getState().keyframes) return -1;
+    return programme.interludes.positions.findIndex((at) => at > from && at <= to);
+  }
+
+  /** The timeline moves on with the next frame, from where it stopped. */
+  function skipInterlude(): void {
+    if (!isAside) return;
+    endInterlude();
+    // Also while paused, or the map would stay down where the interlude took it.
+    moveCamera(store.getState().playback.position);
   }
 
   /* -------------------------- fronts -------------------------- */
@@ -540,6 +590,7 @@ export function createPlaybackEngine(overrides: Partial<PlaybackDeps> = {}): Pla
       if (leadIn.elapsedMs >= LEAD_IN_MS) leadIn = null;
       else pose = interpolateCamera(leadIn.from, pose, leadIn.elapsedMs / LEAD_IN_MS);
     }
+    if (isAside && programme) pose = programme.interludes.poseAt(pose);
     if (shownPose && isSamePose(pose, shownPose)) return;
     shownPose = pose;
     map.jumpTo(poseToMapCamera(pose));
@@ -575,6 +626,7 @@ export function createPlaybackEngine(overrides: Partial<PlaybackDeps> = {}): Pla
     const { playback, keyframes, scene } = store.getState();
     // Capturing, opening or loading something ends playback from the store's side.
     if (playback.status !== "playing") {
+      if (isAside) programme?.interludes.hold();
       halt();
       return;
     }
@@ -588,7 +640,9 @@ export function createPlaybackEngine(overrides: Partial<PlaybackDeps> = {}): Pla
     const last = keyframes.length - 1;
     let { position } = playback;
 
-    if (holdLeftMs > 0) {
+    if (isAside && programme) {
+      if (!programme.interludes.advance(elapsed * playback.speed, playback.speed)) endInterlude();
+    } else if (holdLeftMs > 0) {
       holdLeftMs -= elapsed;
       if (holdLeftMs <= 0) {
         if (!playback.loop) {
@@ -603,6 +657,11 @@ export function createPlaybackEngine(overrides: Partial<PlaybackDeps> = {}): Pla
       }
     } else {
       const next = advancePosition(keyframes, position, elapsed * playback.speed);
+      const interlude = interludeBetween(position, next.position);
+      if (interlude !== -1 && programme?.interludes.begin(interlude)) {
+        isAside = true;
+        next.position = programme.interludes.positions[interlude] ?? next.position;
+      }
       const entersSegment = Math.floor(next.position) !== Math.floor(position);
       position = next.position;
       render(position, "playing");
@@ -632,6 +691,7 @@ export function createPlaybackEngine(overrides: Partial<PlaybackDeps> = {}): Pla
     if (selection) select(null);
     const target = clamp(position, 0, keyframes.length - 1);
     const playing = playback.status === "playing";
+    endInterlude();
     holdLeftMs = 0;
     leadIn = null;
     cutTo = null;
@@ -643,7 +703,7 @@ export function createPlaybackEngine(overrides: Partial<PlaybackDeps> = {}): Pla
   /* -------------------------- transport -------------------------- */
 
   function play(): void {
-    const { playback, keyframes, isPainting, selection, select, toast } = store.getState();
+    const { playback, keyframes, isPainting, selection, select, toast, scene } = store.getState();
     if (playback.status === "playing" || isPainting) return;
     if (keyframes.length < 2) {
       toast(
@@ -656,6 +716,8 @@ export function createPlaybackEngine(overrides: Partial<PlaybackDeps> = {}): Pla
     }
     protectEdits();
     if (selection) select(null);
+    // Edits made meanwhile, or a move along the timeline: there is nothing left to go on with.
+    if (isAside && scene !== shown) endInterlude();
     halt();
 
     const fromEnd = playback.position >= keyframes.length - 1;
@@ -664,7 +726,7 @@ export function createPlaybackEngine(overrides: Partial<PlaybackDeps> = {}): Pla
     const target = poseAt(position);
     shownPose = null;
     // Replaying from the end cuts to the opening shot; anything else glides there.
-    if (map && target && !fromEnd) {
+    if (map && target && !fromEnd && !isAside) {
       const from = readPose(map);
       if (!isSamePose(from, target)) leadIn = { from, elapsedMs: 0 };
     }
@@ -684,6 +746,7 @@ export function createPlaybackEngine(overrides: Partial<PlaybackDeps> = {}): Pla
   function pause(): void {
     const { playback, setPlayback } = store.getState();
     halt();
+    if (isAside) programme?.interludes.hold();
     if (playback.status !== "playing") return;
     setPlayback({ status: Number.isInteger(playback.position) ? "stopped" : "paused" });
   }
@@ -706,6 +769,7 @@ export function createPlaybackEngine(overrides: Partial<PlaybackDeps> = {}): Pla
 
   function showFrame(position: number): void {
     halt();
+    endInterlude();
     render(position, "playing");
     moveCamera(position);
   }
@@ -787,6 +851,7 @@ export function createPlaybackEngine(overrides: Partial<PlaybackDeps> = {}): Pla
 
   function dispose(): void {
     pause();
+    setInterludes(null);
     if (prepareTimer !== null) clearTimeout(prepareTimer);
     prepareTimer = null;
     morphs.clear();
@@ -806,6 +871,8 @@ export function createPlaybackEngine(overrides: Partial<PlaybackDeps> = {}): Pla
     previous,
     open,
     setFilm,
+    setInterludes,
+    skipInterlude,
     watch,
     dispose,
   };

@@ -10,7 +10,7 @@ import { Switch } from "@/components/ui/Switch";
 import type { BattleBalance, BattleLength, BattleMode } from "@/lib/battle/types";
 import { cx, formatCount } from "@/lib/utils";
 import { canMakeVideos } from "@/lib/video/format";
-import { MAX_SIDES, type BattleSideSetup, useBattleStore } from "@/store/battleStore";
+import { MAX_SIDES, type BattleSideSetup, setFightSound, useBattleStore } from "@/store/battleStore";
 import { useMapStore } from "@/store/mapStore";
 import {
   BATTLE_SECONDS,
@@ -247,6 +247,30 @@ function AutoVideo() {
   );
 }
 
+/** Stands above the video, which has the fights in it too. */
+function FightChoice() {
+  const showFights = useBattleStore((s) => s.showFights);
+  const fightSound = useBattleStore((s) => s.fightSound);
+  return (
+    <div className="grid gap-2 border-t border-white/10 pt-3">
+      <Switch
+        label="Fight scenes"
+        hint="At the big moments, zooms in on soldiers, tanks and bombers. Shows blood."
+        checked={showFights}
+        onChange={(next) => useBattleStore.setState({ showFights: next })}
+      />
+      {showFights && (
+        <Switch
+          label="Sound"
+          hint="Lets you hear them, in videos too."
+          checked={fightSound}
+          onChange={setFightSound}
+        />
+      )}
+    </div>
+  );
+}
+
 export function BattleSetup() {
   const { mode, sides, balance, length, error } = useBattleStore();
   const hasStats = useBattleStore((s) => s.stats !== null);
@@ -318,6 +342,7 @@ export function BattleSetup() {
             ? "Army sizes are estimated from population and economy. Luck still counts."
             : "Every side starts with the same number of troops."}
         </p>
+        <FightChoice />
         <AutoVideo />
       </div>
       <div className="battle-footer">

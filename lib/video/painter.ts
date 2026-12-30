@@ -140,6 +140,15 @@ export class FramePainter {
     this.last = seconds;
   }
 
+  /** Lays a whole picture over the frame. */
+  paintOver(picture: CanvasImageSource, opacity: number): void {
+    const { pen } = this;
+    pen.save();
+    pen.globalAlpha = opacity;
+    pen.drawImage(picture, 0, 0, WIDTH, HEIGHT);
+    pen.restore();
+  }
+
   /* -------------------------- map and sky -------------------------- */
 
   private paintGround(): void {

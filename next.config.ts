@@ -6,15 +6,19 @@ import type { NextConfig } from "next";
  */
 const DATA_CACHE = "public, max-age=3600, stale-while-revalidate=86400";
 
+/** Videos of fights have a number in their name, which changes with what is in them. */
+const FIGHT_CACHE = "public, max-age=31536000, immutable";
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   // Otherwise `next dev` writes an AGENTS.md into the project.
   agentRules: false,
   headers: () =>
-    ["/data/:file*", "/scenarios/:file*"].map((source) => ({
-      source,
-      headers: [{ key: "Cache-Control", value: DATA_CACHE }],
-    })),
+    [
+      { source: "/data/:file*", value: DATA_CACHE },
+      { source: "/scenarios/:file*", value: DATA_CACHE },
+      { source: "/fights/:file*", value: FIGHT_CACHE },
+    ].map(({ source, value }) => ({ source, headers: [{ key: "Cache-Control", value }] })),
 };
 
 export default nextConfig;

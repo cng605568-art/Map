@@ -14,6 +14,7 @@ import type {
 } from "@/types/war";
 import type { WarFilm } from "@/lib/conquest/types";
 import { BorderKeeper } from "./borders";
+import { planFights } from "./fights";
 import { filmLand } from "./film";
 import { Grid } from "./grid";
 import {
@@ -409,6 +410,15 @@ class Director {
       keyframes,
       film,
       log: this.writeLog(),
+      fights: planFights({
+        grid,
+        war,
+        ticks,
+        seconds: request.seconds,
+        seed: request.seed,
+        sideOfCountry: this.sideOfCountry,
+        countryFlags: this.countries.map(flagOf),
+      }),
       outcome: {
         winnerId: sides[war.winner]!.id,
         days: this.days,

@@ -1,5 +1,6 @@
 import type { MultiPolygon, Polygon } from "geojson";
 import type { WarFilm } from "@/lib/conquest/types";
+import type { FightSceneId } from "@/lib/fights/scenes";
 import type { Faction, Flag, Keyframe, LngLat, Scene } from "@/types/war";
 
 /** "duel" is one country against another, "alliance" any number on each side. */
@@ -72,6 +73,25 @@ export interface BattleOutcome {
   sides: SideResult[];
 }
 
+export interface FightParty {
+  /** Index of the side. */
+  side: number;
+  flag: Flag;
+}
+
+/** A moment of the war that is shown up close. */
+export interface FightCue {
+  /** Where on the timeline the map stops for it. */
+  position: number;
+  scene: FightSceneId;
+  /** The winner of a scene comes from the left, or when mirrored from the right. */
+  isMirrored: boolean;
+  /** Where on the map it happens. */
+  at: LngLat;
+  winner: FightParty;
+  loser: FightParty;
+}
+
 export interface BattleResult {
   factions: Faction[];
   scene: Scene;
@@ -79,5 +99,7 @@ export interface BattleResult {
   /** The same war without gaps, for watching it. */
   film: WarFilm;
   log: LogEntry[];
+  /** In order, and never close together. */
+  fights: FightCue[];
   outcome: BattleOutcome;
 }

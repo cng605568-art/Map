@@ -10,6 +10,7 @@ import { QuickBar } from "@/components/editor/QuickBar";
 import { TopBar } from "@/components/editor/TopBar";
 import { ToolRail } from "@/components/editor/ToolRail";
 import { Inspector } from "@/components/editor/Inspector";
+import { FightScreen } from "@/components/fights/FightScreen";
 import { Atmosphere } from "@/components/hud/Atmosphere";
 import { CasualtiesPanel } from "@/components/hud/CasualtiesPanel";
 import { DateHud } from "@/components/hud/DateHud";
@@ -63,6 +64,7 @@ export default function WarMapApp() {
               <CasualtiesPanel />
               <DateHud />
               <HeadlineHud />
+              {inBattle && <FightScreen />}
             </>
           )}
         </main>
