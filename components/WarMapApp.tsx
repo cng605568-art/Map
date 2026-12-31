@@ -4,6 +4,8 @@ import { LucideProvider } from "lucide-react";
 import { useEffect } from "react";
 import { BattlePanel } from "@/components/battle/BattlePanel";
 import { FilmScreen } from "@/components/battle/FilmScreen";
+import { FightArena } from "@/components/fight/FightArena";
+import { FightPanel } from "@/components/fight/FightPanel";
 import { AppSkeleton } from "@/components/editor/AppSkeleton";
 import { CinemaControls } from "@/components/editor/CinemaControls";
 import { QuickBar } from "@/components/editor/QuickBar";
@@ -26,6 +28,7 @@ import { useKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import { playback } from "@/lib/playbackEngine";
 import { selectInBattle, useBattleStore } from "@/store/battleStore";
+import { selectInFight, useFightStore } from "@/store/fightStore";
 import { useWarStore } from "@/store/warStore";
 import "@/components/editor/mobile.css";
 
@@ -33,6 +36,9 @@ export default function WarMapApp() {
   const cinema = useWarStore((s) => s.cinema);
   const inBattle = useBattleStore(selectInBattle);
   const isFilming = useBattleStore((s) => s.phase === "filming");
+  const inFight = useFightStore(selectInFight);
+  // The editor is set aside in both modes.
+  const isAway = inBattle || inFight;
   const opened = useAppLifecycle();
   useKeyboardShortcuts();
   useWakeLock();
@@ -46,15 +52,17 @@ export default function WarMapApp() {
       <div
         className="app-frame"
         data-cinema={cinema || undefined}
-        data-battle={inBattle || undefined}
+        data-battle={isAway || undefined}
         inert={!opened}
       >
         {!cinema && <TopBar />}
-        {!cinema && !inBattle && <ToolRail />}
+        {!cinema && !isAway && <ToolRail />}
         <main className="stage" aria-label="War map">
           <WarMap />
-          {/* A video has all of this in its own picture. */}
-          {isFilming ? (
+          {/* A fight covers the map. A video has all of this in its own picture. */}
+          {inFight ? (
+            <FightArena />
+          ) : isFilming ? (
             <FilmScreen />
           ) : (
             <>
@@ -68,7 +76,7 @@ export default function WarMapApp() {
             </>
           )}
         </main>
-        {!cinema && !inBattle && (
+        {!cinema && !isAway && (
           <>
             <QuickBar />
             <Inspector />
@@ -76,6 +84,7 @@ export default function WarMapApp() {
           </>
         )}
         {!cinema && inBattle && <BattlePanel />}
+        {!cinema && inFight && <FightPanel />}
         <CinemaControls />
         <Toaster />
       </div>

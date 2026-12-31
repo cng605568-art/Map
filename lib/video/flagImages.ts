@@ -33,8 +33,11 @@ export function svgUrl(markup: string, width: number, height: number): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(sized)}`;
 }
 
-export async function loadFlag(flag: Flag): Promise<HTMLImageElement | null> {
-  const url = flagUrl(flag, 160);
+export async function loadFlag(
+  flag: Flag,
+  width: 160 | 320 = 160,
+): Promise<HTMLImageElement | null> {
+  const url = flagUrl(flag, width);
   if (!url) return null;
   try {
     return await decode(url);

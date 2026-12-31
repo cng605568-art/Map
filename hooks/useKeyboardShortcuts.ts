@@ -4,8 +4,11 @@ import {
   saveProject,
   useEditorUi,
 } from "@/components/editor/projectActions";
+import { togglePause } from "@/components/fight/fightActions";
+import { isAway } from "@/hooks/useAway";
 import { playback } from "@/lib/playbackEngine";
-import { selectInBattle, useBattleStore } from "@/store/battleStore";
+import { useBattleStore } from "@/store/battleStore";
+import { selectInFight, useFightStore } from "@/store/fightStore";
 import { useWarStore } from "@/store/warStore";
 import type { ToolId } from "@/types/war";
 
@@ -83,11 +86,14 @@ function keyframeStepOf(event: KeyboardEvent): -1 | 1 | null {
 
 /** A video is being made of what is on stage, so nothing may touch it. */
 function isFilming(): boolean {
-  return useBattleStore.getState().phase === "filming";
+  return (
+    useBattleStore.getState().phase === "filming" ||
+    useFightStore.getState().phase === "filming"
+  );
 }
 
-function isInBattle(): boolean {
-  return selectInBattle(useBattleStore.getState());
+function isInFight(): boolean {
+  return selectInFight(useFightStore.getState());
 }
 
 function nudgeRadius(direction: -1 | 1, large: boolean): void {
@@ -122,10 +128,15 @@ function handleFileCommand(event: KeyboardEvent): boolean {
   const letter = event.shiftKey ? null : letterOf(event);
   if (letter !== "s" && letter !== "o") return false;
   if (event.repeat) return true;
-  if (isInBattle()) {
+  if (isAway()) {
     useWarStore
       .getState()
-      .toast("info", "Go back to the editor to open and save projects. Edit it keeps a battle.");
+      .toast(
+        "info",
+        isInFight()
+          ? "Go back to the editor to open and save projects."
+          : "Go back to the editor to open and save projects. Edit it keeps a battle.",
+      );
     return true;
   }
   if (letter === "s") {
@@ -143,7 +154,7 @@ function handleFileCommand(event: KeyboardEvent): boolean {
 /** Returns true when the key was ours. */
 function handleHistoryCommand(event: KeyboardEvent): boolean {
   const { undo, redo } = useWarStore.getState();
-  if (isInBattle()) return false;
+  if (isAway()) return false;
   const letter = letterOf(event);
   if (letter === "z" && !event.shiftKey) undo();
   else if (letter === "z" || letter === "y") redo();
@@ -161,6 +172,8 @@ function handleKey(event: KeyboardEvent): boolean {
     else return false;
     return true;
   }
+  // A fight has no map: nothing to delete, step through or draw on.
+  if (isInFight() && event.key !== "?" && letterOf(event) !== "h") return false;
   if (event.key === "Delete" || event.key === "Backspace") {
     if (!state.selection || state.playback.status === "playing") return false;
     state.removeMarker(state.selection);
@@ -184,7 +197,7 @@ function handleKey(event: KeyboardEvent): boolean {
     return true;
   }
   // The rest edits, and a battle is only watched.
-  if (isInBattle()) return false;
+  if (isAway()) return false;
 
   if (event.code === "BracketLeft" || event.key === "[") {
     nudgeRadius(-1, event.shiftKey);
@@ -229,6 +242,11 @@ export function useKeyboardShortcuts(): void {
       // Stops page scroll, and stops the last clicked button from firing again.
       event.preventDefault();
       if (event.repeat || space) return;
+      if (isInFight()) {
+        space = { at: performance.now(), canToggle: false };
+        togglePause();
+        return;
+      }
       const { tool, isPainting } = useWarStore.getState();
       const holdPans = tool === "brush";
       space = { at: performance.now(), canToggle: holdPans && !isPainting };

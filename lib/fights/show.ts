@@ -21,7 +21,10 @@ const HAVE_CURRENT_DATA = 2;
 
 type Cloths = readonly [winner: HTMLCanvasElement, loser: HTMLCanvasElement];
 
-export async function clothsFor(cue: FightCue, factions: readonly Faction[]): Promise<Cloths> {
+/** All that a fight needs of a side: what to colour a flag with that has no picture. */
+export type Side = Pick<Faction, "fill">;
+
+export async function clothsFor(cue: FightCue, factions: readonly Side[]): Promise<Cloths> {
   const cloth = async ({ side, flag }: { side: number; flag: Flag }) =>
     flagCloth(await loadFlag(flag), factions[side]?.fill ?? "#475569");
   return Promise.all([cloth(cue.winner), cloth(cue.loser)]);
@@ -56,7 +59,7 @@ export class FightShow implements Interludes {
   private painter: FightPainter | null = null;
   private now: Running | null = null;
 
-  constructor(private readonly cues: readonly FightCue[], factions: readonly Faction[]) {
+  constructor(private readonly cues: readonly FightCue[], factions: readonly Side[]) {
     this.positions = cues.map(({ position }) => position);
     const isTouch = window.matchMedia("(pointer: coarse)").matches;
     this.painter = FightPainter.create(isTouch ? PICTURE_WIDTH_TOUCH : PICTURE_WIDTH);

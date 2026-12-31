@@ -125,6 +125,10 @@
   .topbar-cinema__key {
     display: none;
   }
+  /* Three modes fit as words, not as words with icons. */
+  .topbar .mode-switch svg {
+    display: none;
+  }
 }
 
 .topbar-menu__item {

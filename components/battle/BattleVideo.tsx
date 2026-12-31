@@ -11,6 +11,7 @@ import {
   type VideoOptions,
   type VideoQuality,
 } from "@/lib/video/format";
+import type { Progress } from "@/lib/video/record";
 import { type BattleVideo, useBattleStore } from "@/store/battleStore";
 import { cancelVideo, createVideo } from "./battleActions";
 
@@ -49,6 +50,11 @@ export function VideoChoices() {
 
 export function BattleFilming() {
   const progress = useBattleStore((s) => s.progress);
+  return <Filming progress={progress} onCancel={cancelVideo} />;
+}
+
+/** How far a video has got, in either mode. */
+export function Filming({ progress, onCancel }: { progress: Progress | null; onCancel(): void }) {
   const percent = Math.floor((progress?.share ?? 0) * 100);
   const left = progress?.secondsLeft ?? null;
   return (
@@ -77,7 +83,7 @@ export function BattleFilming() {
         </p>
       </div>
       <div className="battle-footer">
-        <Button className="flex-1" onClick={cancelVideo}>
+        <Button className="flex-1" onClick={onCancel}>
           Cancel
         </Button>
       </div>
@@ -85,7 +91,7 @@ export function BattleFilming() {
   );
 }
 
-function Finished({ video }: { video: BattleVideo }) {
+export function Finished({ video, label }: { video: BattleVideo; label: string }) {
   const { width, height, options, seconds, bytes } = video;
   return (
     <>
@@ -97,7 +103,7 @@ function Finished({ video }: { video: BattleVideo }) {
         controls
         playsInline
         preload="metadata"
-        aria-label="Video of the battle"
+        aria-label={label}
         className="film-result"
       />
       <p className="text-xs text-chrome-400 tabular-nums">
@@ -127,7 +133,7 @@ export function VideoCard() {
     video?.options.quality === options.quality && video.options.fps === options.fps;
   return (
     <section aria-label="Video" className="film-card">
-      {video && <Finished video={video} />}
+      {video && <Finished video={video} label="Video of the battle" />}
       {error && (
         <p role="alert" className="battle-error">
           {error}

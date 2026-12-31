@@ -10,7 +10,7 @@ import { useWarStore } from "@/store/warStore";
 import "./fights.css";
 
 /** A fight up close, over the map and everything on it. */
-export function FightScreen() {
+export function FightScreen({ onSkip = playback.skipInterlude }: { onSkip?: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const cue = useStore(fightStage, (s) => s.cue);
   const cinema = useWarStore((s) => s.cinema);
@@ -42,7 +42,7 @@ export function FightScreen() {
           >
             {hasSound ? <Volume2 size={16} aria-hidden /> : <VolumeX size={16} aria-hidden />}
           </button>
-          <button type="button" onClick={playback.skipInterlude}>
+          <button type="button" onClick={onSkip}>
             Skip
             <SkipForward size={14} aria-hidden />
           </button>

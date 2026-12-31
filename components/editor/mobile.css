@@ -150,7 +150,13 @@
     border-left: 0;
   }
   /* Watching needs the map more than the list. */
-  .app-frame .battle-panel:is([data-phase="fighting"], [data-phase="watching"], [data-phase="filming"]) {
+  .app-frame
+    .battle-panel:is(
+      [data-phase="fighting"],
+      [data-phase="watching"],
+      [data-phase="playing"],
+      [data-phase="filming"]
+    ) {
     height: 38dvh;
   }
   .app-frame .battle-body {

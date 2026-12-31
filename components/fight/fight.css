@@ -1,0 +1,114 @@
+/*
+ * Fight mode. The panel is the battle panel (battle.css); the arena takes the place of
+ * the map and everything on it.
+ */
+.arena {
+  container-type: size;
+  position: absolute;
+  inset: 0;
+  /* Over every layer of the map, under the fight itself. */
+  z-index: 15;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background:
+    linear-gradient(rgb(4 7 13 / 66%), rgb(4 7 13 / 82%)),
+    #04070d url("/fights/field-1.jpg") center / cover;
+  text-align: center;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.arena__card {
+  display: grid;
+  width: min(92cqw, 760px);
+  justify-items: center;
+  gap: clamp(12px, 5cqh, 36px);
+}
+.arena__heading {
+  color: #fff;
+  font-size: clamp(16px, 3.4cqw, 28px);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-shadow: 0 2px 12px rgb(0 0 0 / 70%);
+  text-transform: uppercase;
+}
+.arena__versus {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 3cqw;
+}
+.arena__versus > span {
+  color: #fff;
+  font-size: clamp(20px, 5cqw, 40px);
+  font-weight: 800;
+}
+.arena__fighter {
+  display: grid;
+  min-width: 0;
+  justify-items: center;
+  gap: 10px;
+}
+.arena__flag {
+  width: min(100%, 250px, 52cqh);
+  aspect-ratio: 3 / 2;
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 35%),
+    0 14px 36px rgb(0 0 0 / 55%);
+}
+.arena__flag--empty {
+  display: grid;
+  place-items: center;
+  border: 2px dashed rgb(255 255 255 / 35%);
+  box-shadow: none;
+  color: rgb(255 255 255 / 45%);
+  font-size: clamp(24px, 6cqw, 48px);
+  font-weight: 800;
+}
+.arena__fighter figcaption {
+  /* One line, empty or not, so that the flags stand still when a country is picked. */
+  min-height: 1.3em;
+  max-width: 100%;
+  color: #fff;
+  font-size: clamp(14px, 2.8cqw, 22px);
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.arena__fighter--winner .arena__flag {
+  width: min(60cqw, 360px, 75cqh);
+}
+
+.bout-title {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+}
+.bout-rounds {
+  display: grid;
+  gap: 4px;
+}
+.bout-rounds li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: var(--radius-control);
+  color: var(--color-chrome-300);
+  font-size: 13px;
+}
+.bout-rounds li > span {
+  color: var(--color-chrome-400);
+  font-variant-numeric: tabular-nums;
+}
+.bout-rounds li[aria-current="step"] {
+  border-color: #fff;
+  color: #fff;
+  font-weight: 600;
+}
+.bout-rounds li[data-done] {
+  opacity: 0.55;
+}

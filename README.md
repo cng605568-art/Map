@@ -2,7 +2,7 @@
 
 A browser tool for making war maps. You paint territory onto satellite imagery, keep a casualty count, put troop numbers on the fronts, and save the state of the map as keyframes. Playing the keyframes back gives a time-lapse in which the fronts advance, the date runs and the counters roll. Cinema mode hides every control so you can screen-record the result.
 
-In Battle mode you do not paint at all: pick two countries, or build alliances, and watch the war play out by itself.
+In Battle mode you do not paint at all: pick two countries, or build alliances, and watch the war play out by itself. Fight mode leaves the map out: pick two countries and watch their soldiers, tanks and bombers fight.
 
 Everything runs in the browser. There is no server, account or database. Your project is kept in the browser and can be saved to a file.
 
@@ -21,6 +21,7 @@ Everything runs in the browser. There is no server, account or database. Your pr
 - Armies in battles are small national flags, lined up along the whole front on both sides
 - At the big moments the map zooms into the fighting: soldiers, tanks and bombers under the flags of both sides
 - One switch turns a battle into a 16:9 MP4 video, ready to download
+- Fight mode: two countries, full screen, with a winner you can choose or leave to chance, and its own 16:9 video
 - Works on phones and tablets by touch, upright or sideways
 - Autosave in the browser, and project files you can save, open or drop onto the window
 
@@ -71,6 +72,16 @@ Switch from Editor to Battle at the top. Your project waits in the editor meanwh
 
 The army sizes, casualties and outcomes are a game, not a forecast.
 
+## Fight mode
+
+Switch to Fight at the top. There is no map and no war here, only the fights.
+
+1. Pick two countries, or let **Random** draw them.
+2. **What to watch:** **Full** is two fights on foot and then the big one with tanks and bombers. **Soldiers**, **Tanks** and **Bombing** show only that.
+3. **Who wins:** **Surprise me**, or one of the two. The first country is always on the left and the second on the right.
+4. **Start fight.** You can pause (also with Space), skip to the next round or stop. Cinema mode hides the controls.
+5. At the end: **Watch again**, **New fight**, or **Create 16:9 video**, which has a title before each round, the fighting with its sound, and the winner.
+
 ## On a phone
 
 Tools are along the bottom edge, with the setting you need most (brush size, stamp, search) in the row above the timeline. **Side** switches faction and **Options** opens the full inspector. Project files, the globe and other map settings are under the three dots at the top.
@@ -105,7 +116,7 @@ On a Mac, use Command in place of Ctrl.
 | Ctrl+O | Open a project file |
 | ? | Show the shortcuts |
 
-Double-click a faction to rename it. Shortcuts pause while you type or have a dialog open, except saving and opening a file. In Battle mode only the ones for playback, cinema mode and this list work. If you move around with Tab, Space presses the control in focus instead of playing.
+Double-click a faction to rename it. Shortcuts pause while you type or have a dialog open, except saving and opening a file. In Battle mode only the ones for playback, cinema mode and this list work, and in Fight mode Space, cinema mode and this list. If you move around with Tab, Space presses the control in focus instead of playing.
 
 ## Making a time-lapse
 
@@ -166,6 +177,7 @@ The app is Next.js, React and TypeScript, with MapLibre GL for the map, Zustand 
 | `app/` | Page, layout, error page, icon, fonts |
 | `components/editor/` | Top bar, tools, inspector, dialogs |
 | `components/battle/` | Battle mode: line-up, war log, result |
+| `components/fight/` | Fight mode: the panel and what takes the place of the map |
 | `components/fights/`, `lib/fights/` | Fights up close: the scenes, their flags, the way in and out |
 | `components/map/` | Map, brush, country tool, markers |
 | `components/hud/` | Casualties, date, picture, clouds |

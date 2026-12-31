@@ -1,9 +1,8 @@
 import { ALL_FORMATS, BlobSource, CanvasSink, Input, type WrappedCanvas } from "mediabunny";
 import type { FightCue } from "@/lib/battle/types";
-import type { Faction } from "@/types/war";
 import { FightPainter } from "./painter";
 import { FIGHT_FPS, FIGHT_SCENES, fightMoment, fightUrl } from "./scenes";
-import { clothsFor } from "./show";
+import { clothsFor, type Side } from "./show";
 
 /*
  * The fights for a video of a battle: picture by picture instead of against the clock.
@@ -55,7 +54,7 @@ export class FightFilm {
   /** Null when this browser cannot read the fights: the video is made without them. */
   static async open(
     cues: readonly FightCue[],
-    factions: readonly Faction[],
+    factions: readonly Side[],
     width: number,
     signal: AbortSignal,
   ): Promise<FightFilm | null> {

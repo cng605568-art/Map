@@ -3,6 +3,7 @@
 import {
   Clapperboard,
   Cloudy,
+  Crosshair,
   Ellipsis,
   FilePlus,
   FolderOpen,
@@ -25,9 +26,12 @@ import { Segmented } from "@/components/ui/Segmented";
 import { Switch } from "@/components/ui/Switch";
 import { PHONE_QUERY, useMediaQuery } from "@/components/ui/useMediaQuery";
 import { enterBattle, leaveBattle } from "@/components/battle/battleActions";
+import { enterFight, leaveFight } from "@/components/fight/fightActions";
 import { APP_NAME } from "@/lib/constants";
 import { cx } from "@/lib/utils";
+import { useIsAway } from "@/hooks/useAway";
 import { selectInBattle, useBattleStore } from "@/store/battleStore";
+import { selectInFight, useFightStore } from "@/store/fightStore";
 import { useWarStore } from "@/store/warStore";
 import type { ProjectionMode } from "@/types/war";
 import { BrandMark } from "./BrandMark";
@@ -159,20 +163,32 @@ const MODES = [
       </>
     ),
   },
+  {
+    value: "fight",
+    title: "Two countries, full screen, no map",
+    label: (
+      <>
+        <Crosshair size={15} aria-hidden /> Fight
+      </>
+    ),
+  },
 ] as const;
 
 function ModeSwitch() {
   const inBattle = useBattleStore(selectInBattle);
+  const inFight = useFightStore(selectInFight);
   const isPainting = useWarStore((s) => s.isPainting);
   return (
     <Segmented
       label="Mode"
-      value={inBattle ? "battle" : "editor"}
+      value={inFight ? "fight" : inBattle ? "battle" : "editor"}
       options={MODES}
       onChange={(mode) => {
         if (isPainting) return;
+        if (mode !== "fight") leaveFight();
+        if (mode !== "battle") leaveBattle();
         if (mode === "battle") enterBattle();
-        else leaveBattle();
+        if (mode === "fight") enterFight();
       }}
       className="mode-switch"
     />
@@ -241,7 +257,8 @@ function FileButton({
 }
 
 function WideControls() {
-  const inBattle = useBattleStore(selectInBattle);
+  const isAway = useIsAway();
+  const inFight = useFightStore(selectInFight);
   const showAtmosphere = useWarStore((s) => s.settings.showAtmosphere);
   const showBorders = useWarStore((s) => s.settings.showBorders);
   const setSettings = useWarStore((s) => s.setSettings);
@@ -249,24 +266,29 @@ function WideControls() {
   const fullscreen = useFullscreen();
   return (
     <>
-      <ProjectionSwitch />
-      <div className="ml-1 flex gap-0.5">
-        <IconButton
-          label="Clouds and vignette"
-          aria-pressed={showAtmosphere}
-          onClick={() => setSettings({ showAtmosphere: !showAtmosphere })}
-        >
-          <Cloudy size={16} aria-hidden />
-        </IconButton>
-        <IconButton
-          label="Country borders"
-          aria-pressed={showBorders}
-          onClick={() => setSettings({ showBorders: !showBorders })}
-        >
-          <BordersIcon size={16} />
-        </IconButton>
-      </div>
-      {!inBattle && (
+      {/* A fight has no map to set up. */}
+      {!inFight && (
+        <>
+          <ProjectionSwitch />
+          <div className="ml-1 flex gap-0.5">
+            <IconButton
+              label="Clouds and vignette"
+              aria-pressed={showAtmosphere}
+              onClick={() => setSettings({ showAtmosphere: !showAtmosphere })}
+            >
+              <Cloudy size={16} aria-hidden />
+            </IconButton>
+            <IconButton
+              label="Country borders"
+              aria-pressed={showBorders}
+              onClick={() => setSettings({ showBorders: !showBorders })}
+            >
+              <BordersIcon size={16} />
+            </IconButton>
+          </div>
+        </>
+      )}
+      {!isAway && (
         <>
           <Divider />
           <FileButton
@@ -285,7 +307,7 @@ function WideControls() {
           <SaveButton />
         </>
       )}
-      <Divider />
+      {!inFight && <Divider />}
       <IconButton
         label="Keyboard shortcuts"
         shortcut="?"
@@ -343,7 +365,8 @@ function MenuItem({
 }
 
 function OverflowMenu({ isPhone }: { isPhone: boolean }) {
-  const inBattle = useBattleStore(selectInBattle);
+  const isAway = useIsAway();
+  const inFight = useFightStore(selectInFight);
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLSpanElement>(null);
   const close = useCallback(() => setOpen(false), []);
@@ -378,27 +401,29 @@ function OverflowMenu({ isPhone }: { isPhone: boolean }) {
         label="More"
         className="topbar-menu w-64 !p-2"
       >
-        {isPhone && !inBattle && (
+        {isPhone && !isAway && (
           <div className="border-b border-white/10 px-1 pb-2">
             <ProjectName />
           </div>
         )}
-        <div className="grid gap-1 px-2 pt-2 pb-2">
-          <ProjectionSwitch className="mb-1.5 w-full" />
-          <Switch
-            label="Clouds and vignette"
-            checked={showAtmosphere}
-            onChange={(next) => setSettings({ showAtmosphere: next })}
-          />
-          <Switch
-            label="Country borders"
-            checked={showBorders}
-            onChange={(next) => setSettings({ showBorders: next })}
-          />
-          <GraphicsChoice />
-        </div>
-        <div className="grid border-t border-white/10 pt-2">
-          {!inBattle && (
+        {!inFight && (
+          <div className="grid gap-1 border-b border-white/10 px-2 pt-2 pb-2">
+            <ProjectionSwitch className="mb-1.5 w-full" />
+            <Switch
+              label="Clouds and vignette"
+              checked={showAtmosphere}
+              onChange={(next) => setSettings({ showAtmosphere: next })}
+            />
+            <Switch
+              label="Country borders"
+              checked={showBorders}
+              onChange={(next) => setSettings({ showBorders: next })}
+            />
+            <GraphicsChoice />
+          </div>
+        )}
+        <div className="grid pt-2">
+          {!isAway && (
             <>
               {isPhone && (
                 <MenuItem Icon={Save} onClick={run(saveProject)}>
@@ -484,8 +509,10 @@ function DropOverlay() {
 export function TopBar() {
   const narrow = useMediaQuery(NARROW_QUERY);
   const isPhone = useMediaQuery(PHONE_QUERY);
-  const inBattle = useBattleStore(selectInBattle);
-  const isFilming = useBattleStore((s) => s.phase === "filming");
+  const isAway = useIsAway();
+  const isFilmingBattle = useBattleStore((s) => s.phase === "filming");
+  const isFilmingFight = useFightStore((s) => s.phase === "filming");
+  const isFilming = isFilmingBattle || isFilmingFight;
   return (
     <header className="topbar flex h-11 min-w-0 items-center border-b border-white/10 bg-chrome-900 pr-2 pl-3.5 [grid-area:top]">
       <div className="topbar-brand mr-1.5 flex shrink-0 items-center gap-2">
@@ -493,7 +520,7 @@ export function TopBar() {
         <h1 className="topbar-wordmark">{APP_NAME}</h1>
       </div>
       <ModeSwitch />
-      {!isPhone && !inBattle && (
+      {!isPhone && !isAway && (
         <>
           <Divider />
           <ProjectName />
@@ -506,7 +533,7 @@ export function TopBar() {
       >
         {narrow ? (
           <>
-            {!inBattle && (isPhone ? <HistoryButtons /> : <SaveButton />)}
+            {!isAway && (isPhone ? <HistoryButtons /> : <SaveButton />)}
             <OverflowMenu isPhone={isPhone} />
           </>
         ) : (

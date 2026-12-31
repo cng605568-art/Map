@@ -10,14 +10,19 @@ import { useBattleStore } from "@/store/battleStore";
 import { useMapStore } from "@/store/mapStore";
 import { addCountry, countryName, flagFor, nameOf, showSidesOnMap } from "./battleActions";
 
-/** Finds a country by name for the side whose turn it is. */
-export function CountryPicker() {
+interface CountryFieldProps {
+  label: string;
+  placeholder: string;
+  /** Returns true once there is no more to pick: a phone then puts its keyboard away. */
+  onPick(id: string): boolean;
+}
+
+/** Finds a country by name. */
+export function CountryField({ label, placeholder, onPick }: CountryFieldProps) {
   const listId = useId();
   const ref = useRef<HTMLDivElement>(null);
   const countries = useMapStore((s) => s.countries);
   const loadError = useMapStore((s) => s.countriesError);
-  const side = useBattleStore((s) => s.sides[s.activeSide]);
-  const isDuel = useBattleStore((s) => s.mode === "duel");
   const [query, setQuery] = useState("");
   const [highlight, setHighlight] = useState(0);
   const [open, setOpen] = useState(false);
@@ -41,31 +46,23 @@ export function CountryPicker() {
   const pick = (index: number) => {
     const country = results[index];
     if (!country) return;
-    if (addCountry(country.id)) showSidesOnMap();
+    const isDone = onPick(country.id);
     setQuery("");
     setHighlight(0);
-    const { mode, sides } = useBattleStore.getState();
-    if (mode === "duel" && sides.every((s) => s.countryIds.length > 0)) {
+    if (isDone) {
       // Both are there: puts the keyboard of a phone away and shows the pair.
       ref.current?.querySelector("input")?.blur();
       ref.current?.closest(".battle-body")?.scrollTo({ top: 0 });
     }
   };
 
-  const target = side ? nameOf(side) : "";
   return (
     <div ref={ref} className="relative scroll-mt-1">
       <TextField
-        label={isDuel ? "Find a country" : `Find a country for ${target}`}
+        label={label}
         hideLabel
         placeholder={
-          countries
-            ? isDuel
-              ? "Search countries"
-              : `Add to ${target}`
-            : loadError
-              ? "Countries did not load"
-              : "Loading countries"
+          countries ? placeholder : loadError ? "Countries did not load" : "Loading countries"
         }
         value={query}
         disabled={!countries}
@@ -124,5 +121,23 @@ export function CountryPicker() {
         </ul>
       )}
     </div>
+  );
+}
+
+/** Finds a country for the side whose turn it is. */
+export function CountryPicker() {
+  const side = useBattleStore((s) => s.sides[s.activeSide]);
+  const isDuel = useBattleStore((s) => s.mode === "duel");
+  const target = side ? nameOf(side) : "";
+  return (
+    <CountryField
+      label={isDuel ? "Find a country" : `Find a country for ${target}`}
+      placeholder={isDuel ? "Search countries" : `Add to ${target}`}
+      onPick={(id) => {
+        if (addCountry(id)) showSidesOnMap();
+        const { mode, sides } = useBattleStore.getState();
+        return mode === "duel" && sides.every((s) => s.countryIds.length > 0);
+      }}
+    />
   );
 }

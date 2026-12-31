@@ -10,7 +10,8 @@ import { useWarStore } from "@/store/warStore";
 import type { CameraPose } from "@/types/war";
 import { loadArtwork } from "./artwork";
 import { VideoWriter } from "./encoder";
-import { FILM_STAGE, VideoError, type VideoPlan } from "./format";
+import { VideoError, type VideoPlan } from "./format";
+import { nextTask, REPORT_EVERY_MS, takePoster } from "./frames";
 import { FramePainter } from "./painter";
 import { showPreview } from "./preview";
 import { Schedule } from "./schedule";
@@ -22,8 +23,6 @@ const TILES_MS = 5000;
 const TILE_POLL_MS = 8;
 /** Tiles fade in; those of the first frame should have done so before it. */
 const RUN_UP_MS = 2000;
-const REPORT_EVERY_MS = 120;
-const POSTER_WIDTH = 640;
 /** How far into the war the still picture is taken: by then there is something to see. */
 const POSTER_AT = 0.45;
 
@@ -41,18 +40,6 @@ export interface Progress {
   secondsLeft: number | null;
 }
 
-/** Lets the page breathe. Not slowed down in a tab that is out of sight, unlike a timer. */
-function nextTask(): Promise<void> {
-  return new Promise((resolve) => {
-    const { port1, port2 } = new MessageChannel();
-    port1.onmessage = () => {
-      port1.close();
-      resolve();
-    };
-    port2.postMessage(null);
-  });
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -68,14 +55,6 @@ async function settle(map: MapLibreMap, limitMs: number, signal: AbortSignal): P
       signal.throwIfAborted();
     }
   }
-}
-
-function takePoster(frame: HTMLCanvasElement): string {
-  const canvas = document.createElement("canvas");
-  canvas.width = POSTER_WIDTH;
-  canvas.height = (POSTER_WIDTH * FILM_STAGE.height) / FILM_STAGE.width;
-  canvas.getContext("2d")?.drawImage(frame, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/jpeg", 0.8);
 }
 
 /**
