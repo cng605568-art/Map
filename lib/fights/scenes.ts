@@ -36,12 +36,12 @@ export type FightSceneId = keyof typeof FIGHT_SCENES;
 export const FIGHT_FPS = FPS;
 
 export function fightUrl(id: FightSceneId): string {
-  return `/fights/${FIGHT_SCENES[id].file}-1.mp4`;
+  return `/fights/${FIGHT_SCENES[id].file}-2.mp4`;
 }
 
 /** Runs along with the video, second for second. In stereo, with the winner on the left. */
 export function fightSoundUrl(id: FightSceneId): string {
-  return `/fights/${FIGHT_SCENES[id].file}-1.mp3`;
+  return `/fights/${FIGHT_SCENES[id].file}-2.mp3`;
 }
 
 /* ------------------------------------------------------------------ */
